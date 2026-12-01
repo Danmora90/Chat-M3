@@ -16,7 +16,7 @@ const NATIVE_TOOLS_CATALOG = [
         tool_type: 'native'
     },
     {
-        name: 'actualizar_nombre_usuario',
+        name: 'update_user_display_name',
         display_name: 'Actualizar Nombre del Cliente',
         description: 'Actualiza el nombre de pila o nombre completo del usuario en su perfil.',
         tool_type: 'native'

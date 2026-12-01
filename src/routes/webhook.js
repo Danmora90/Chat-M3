@@ -13,6 +13,7 @@ import { extractPhoneNumber, generateThreadId } from '../utils/session.js';
 import { automationService } from '../services/automationService.js';
 import { adminCopilotService } from '../services/adminCopilotService.js';
 import { delayedResponseService } from '../services/delayedResponseService.js';
+import { extractAndSaveClientNameIfMissing } from '../services/nameExtractorService.js';
 import { catchAsync } from '../utils/errors.js';
 
 const router = express.Router();
@@ -316,6 +317,13 @@ router.post('/whatsapp', twilioWebhookValidator, catchAsync(async (req, res) => 
                     userId: user.id
                 }
             );
+
+            // Red de seguridad B1 en modo humano: capturar el nombre si el cliente se lo dio a un asesor
+            extractAndSaveClientNameIfMissing({
+                chatId: chat.id,
+                userId: user.id,
+                latestUserMessage: messageContent
+            }).catch(() => {});
 
             return res.status(200).send('OK');
         }

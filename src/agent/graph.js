@@ -14,6 +14,7 @@ import { crmSyncTool } from "../tools/crmSyncTool.js";
 import { buscarProyectoInmobiliarioTool } from "../tools/realEstateTool.js";
 import { PostgresSaver } from "../checkpoints/postgresSaver.js";
 import { createOpenAIModel } from "../services/openai.js";
+import { supabaseAdmin } from "../services/supabase.js";
 import { logger } from "../middleware/logger.js";
 import { generateThreadId } from "../utils/session.js";
 import { getActiveDynamicTools } from "../tools/dynamicToolEngine.js";
@@ -102,6 +103,36 @@ export async function createAgent() {
                     calendarTable += `- ${dayName.toUpperCase()} ${dayNum} de ${monthName} de ${year}${label} -> ISO Fecha: ${year}-${monthNum}-${dayNum}\n`;
                 }
 
+                // Consultar si el cliente ya tiene nombre registrado en BD para reforzar el uso de update_user_display_name
+                let currentRegisteredName = null;
+                if (state.userId) {
+                    try {
+                        const { data: userRow } = await supabaseAdmin
+                            .from('users')
+                            .select('display_name, phone_number')
+                            .eq('id', state.userId)
+                            .maybeSingle();
+
+                        const rawName = (userRow?.display_name || '').trim();
+                        if (
+                            rawName &&
+                            rawName !== userRow?.phone_number &&
+                            !/^(INSTAGRAM|FACEBOOK)\s+User$/i.test(rawName)
+                        ) {
+                            currentRegisteredName = rawName;
+                        }
+                    } catch (nameLookupErr) {
+                        logger.warn('graph: Could not check current user display_name', {
+                            userId: state.userId,
+                            error: nameLookupErr.message
+                        });
+                    }
+                }
+
+                const nameRuleBlock = currentRegisteredName
+                    ? `1. Nombre registrado actualmente en el CRM: "${currentRegisteredName}". Si el cliente corrige su nombre o te da su nombre completo, ejecuta la herramienta \`update_user_display_name\` con el nombre actualizado.`
+                    : `1. Nombre registrado actualmente en el CRM: NO REGISTRADO AÚN. En el instante en que el cliente escriba su nombre (incluso mezclado con ciudad u otros datos, ej: "Natalia Tellez en Bogotá"), DEBES invocar OBLIGATORIAMENTE la herramienta \`update_user_display_name\` pasando ÚNICAMENTE el nombre de la persona (ej: "Natalia Tellez") antes de responder.`;
+
                 const activePrompt = await getSystemPrompt();
                 const dynamicSystemPrompt = `${activePrompt}
 
@@ -114,6 +145,10 @@ export async function createAgent() {
 ${calendarTable}
 
 4. INSTRUCCIÓN PARA AGENDAR: Cuando el usuario diga "el martes", "mañana", "el próximo miércoles", busca el día exacto en la tabla determinista anterior y genera el parámetro fecha_hora_iso con el año ${now.getFullYear()} y la hora acordada (ejemplo: "${now.getFullYear()}-07-28T09:00:00-05:00").
+
+📌 REGLA OBLIGATORIA DE IDENTIDAD DEL CLIENTE (HERRAMIENTA \`update_user_display_name\`):
+${nameRuleBlock}
+2. NUNCA inventes ni guardes nombres de ciudades, conjuntos, proyectos ni "Felipe" como nombre del cliente.
 --------------------------------------------------`;
 
                 const messages = [

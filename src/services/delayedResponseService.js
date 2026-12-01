@@ -2,6 +2,7 @@ import { getAgent } from '../agent/graph.js';
 import { supabaseAdmin, saveMessage } from './supabase.js';
 import { sendWhatsAppMessage } from './twilio.js';
 import { generateThreadId } from '../utils/session.js';
+import { extractAndSaveClientNameIfMissing } from './nameExtractorService.js';
 import { logger } from '../middleware/logger.js';
 
 // Rango configurable en segundos (por defecto entre 60s y 300s = 1 a 5 minutos)
@@ -109,6 +110,11 @@ export const delayedResponseService = {
 
             if (chat.is_ai_paused) {
                 logger.info('DelayedResponse: Cancelled response because AI was paused (human handoff active)', { chatId });
+                extractAndSaveClientNameIfMissing({
+                    chatId,
+                    userId: task.userId,
+                    latestUserMessage: task.messages.join('\n')
+                }).catch(() => {});
                 return;
             }
 
@@ -128,6 +134,11 @@ export const delayedResponseService = {
                     chatId,
                     recentMessageId: recentHumanMsg.id
                 });
+                extractAndSaveClientNameIfMissing({
+                    chatId,
+                    userId: task.userId,
+                    latestUserMessage: task.messages.join('\n')
+                }).catch(() => {});
                 return;
             }
 
@@ -145,7 +156,9 @@ export const delayedResponseService = {
             const threadId = generateThreadId(chatId);
             const config = {
                 configurable: {
-                    thread_id: threadId
+                    thread_id: threadId,
+                    chatId,
+                    userId: task.userId
                 }
             };
 
@@ -158,6 +171,14 @@ export const delayedResponseService = {
                 },
                 config
             );
+
+            // Red de seguridad B1 (asíncrona, sin bloquear): si el agente no ejecutó update_user_display_name,
+            // intenta extraer y guardar el nombre automáticamente solo si el usuario aún no tiene nombre confirmado.
+            extractAndSaveClientNameIfMissing({
+                chatId,
+                userId: task.userId,
+                latestUserMessage: combinedMessage
+            }).catch(() => {});
 
             // 5. Extraer y enviar la respuesta por WhatsApp
             const lastMessage = result.messages[result.messages.length - 1];

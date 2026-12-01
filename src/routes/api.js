@@ -449,6 +449,7 @@ router.get('/chats', authMiddleware, catchAsync(async (req, res) => {
         return {
             id: chat.id,
             chatId: chat.id,
+            user_id: chat.user_id,
             channel: normalizedChannel,
             phone: chat.users?.phone_number,
             customer_phone: chat.users?.phone_number,

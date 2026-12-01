@@ -27,6 +27,7 @@ import { analyzeImage, analyzeVideoFrames } from '../services/visionService.js';
 import { transcribeAudio } from '../services/transcriptionService.js';
 import { downloadPublicMediaToFile, processVideo, cleanupTempFiles } from '../utils/mediaProcessor.js';
 import { generateThreadId } from '../utils/session.js';
+import { extractAndSaveClientNameIfMissing } from '../services/nameExtractorService.js';
 
 const router = express.Router();
 
@@ -478,6 +479,13 @@ async function handleDirectMessage(event, isInstagramObject, storeId, entryId) {
                 }
             );
 
+            // Red de seguridad B1 en modo humano (Meta DM)
+            extractAndSaveClientNameIfMissing({
+                chatId: chat.id,
+                userId: user.id,
+                latestUserMessage: promptContext
+            }).catch(() => {});
+
             return;
         }
 
@@ -609,7 +617,9 @@ async function executeBufferedMetaResponse(chatId) {
         const threadId = generateThreadId(chatId);
         const config = {
             configurable: {
-                thread_id: threadId
+                thread_id: threadId,
+                chatId,
+                userId
             }
         };
 
@@ -622,6 +632,13 @@ async function executeBufferedMetaResponse(chatId) {
             },
             config
         );
+
+        // Red de seguridad B1 (asíncrona) para DMs de Instagram/Facebook
+        extractAndSaveClientNameIfMissing({
+            chatId,
+            userId,
+            latestUserMessage: combinedPrompt
+        }).catch(() => {});
 
         const lastMessage = result.messages[result.messages.length - 1];
         const responseText = lastMessage?.content || '';
@@ -917,7 +934,9 @@ async function processCommentReply({ commentId, mediaId, authorId, authorName, c
         const agent = await getAgent();
         const config = {
             configurable: {
-                thread_id: threadId
+                thread_id: threadId,
+                chatId: chat.id,
+                userId: user.id
             }
         };
 

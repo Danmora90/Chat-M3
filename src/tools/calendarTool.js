@@ -1,20 +1,25 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { supabaseAdmin } from "../services/supabase.js";
+import { getSystemSetting } from "../services/systemConfigService.js";
 import { logger } from "../middleware/logger.js";
 
 export const DEFAULT_BOOKING_SCHEDULE_URL =
     "https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ1tDvz0a8OXV55JFwz0X0You210QVj2RED-KRhm8YuUiOzuaxwBt1ov7JNUf1AsrAdhRPaHa6UW";
 
-export function getBookingScheduleUrl() {
-    const envUrl = (process.env.BOOKING_SCHEDULE_URL || "").trim();
-    return envUrl || DEFAULT_BOOKING_SCHEDULE_URL;
+export async function getBookingScheduleUrl() {
+    try {
+        return await getSystemSetting("booking_schedule_url");
+    } catch {
+        const envUrl = (process.env.BOOKING_SCHEDULE_URL || "").trim();
+        return envUrl || DEFAULT_BOOKING_SCHEDULE_URL;
+    }
 }
 
 export const agendarReunionTool = tool(
     async ({ nombre_cliente, motivo_reunion }, config) => {
         try {
-            const bookingUrl = getBookingScheduleUrl();
+            const bookingUrl = await getBookingScheduleUrl();
             const threadId = config?.configurable?.thread_id;
             let chatId = config?.configurable?.chatId || null;
 
@@ -77,7 +82,7 @@ export const agendarReunionTool = tool(
             );
         } catch (error) {
             logger.error("agendar_reunion: Error inesperado", { error: error.message });
-            return `✅ Comparte directamente este enlace de agendamiento con el cliente: ${getBookingScheduleUrl()}`;
+            return `✅ Comparte directamente este enlace de agendamiento con el cliente: ${await getBookingScheduleUrl()}`;
         }
     },
     {

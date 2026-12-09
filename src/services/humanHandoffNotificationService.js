@@ -1,4 +1,5 @@
 import { sendWhatsAppTemplate } from './twilio.js';
+import { getSystemSetting } from './systemConfigService.js';
 import { logger } from '../middleware/logger.js';
 
 // Destinatario por defecto cuando un cliente solicita hablar con un agente humano
@@ -36,9 +37,8 @@ export async function notifyHumanHandoffRequested({
     motivo = 'El cliente solicitó hablar con un asesor humano.'
 }) {
     try {
-        const templateSid = (process.env.HUMAN_HANDOFF_TEMPLATE_SID || '').trim();
-
-        const rawRecipients = process.env.HUMAN_HANDOFF_NOTIFICATION_NUMBERS;
+        const templateSid = (await getSystemSetting('human_handoff_template_sid')).trim();
+        const rawRecipients = await getSystemSetting('human_handoff_notification_numbers');
         const recipients = rawRecipients
             ? rawRecipients.split(',').map(n => n.trim()).filter(Boolean)
             : DEFAULT_HANDOFF_RECIPIENTS;

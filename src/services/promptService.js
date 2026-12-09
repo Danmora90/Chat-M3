@@ -6,16 +6,21 @@ let cachedPrompt = null;
 let isCustom = false;
 let lastUpdated = null;
 let lastUpdatedBy = null;
+let cacheExpiresAt = 0;
 
 const PROMPT_SETTING_KEY = 'agent_system_prompt';
+const parsedTtl = Number.parseInt(process.env.PROMPT_CACHE_TTL_MS || '60000', 10);
+const PROMPT_CACHE_TTL_MS = Number.isFinite(parsedTtl) && parsedTtl >= 0 ? parsedTtl : 60000;
 
 /**
  * Obtiene el prompt activo del sistema.
- * Prioriza la caché en memoria; si no está cargada, consulta a Supabase.
- * Si Supabase no tiene un prompt personalizado, usa el prompt de fábrica (system.js).
+ * Usa caché en memoria con TTL (por defecto 60s) para evitar lecturas repetitivas
+ * y permitir sincronización entre múltiples réplicas o cambios directos en Supabase.
+ * Si Supabase falla temporalmente, no envenena la caché y reintenta en la próxima llamada.
  */
-export async function getSystemPrompt() {
-    if (cachedPrompt) {
+export async function getSystemPrompt(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && cachedPrompt && now < cacheExpiresAt) {
         return cachedPrompt;
     }
 
@@ -27,11 +32,8 @@ export async function getSystemPrompt() {
             .maybeSingle();
 
         if (error) {
-            // Si la tabla no existe aún en Supabase, registrar aviso y usar fallback
-            logger.warn('promptService: Could not read from system_settings, using defaultPrompt', { error: error.message });
-            cachedPrompt = defaultPrompt;
-            isCustom = false;
-            return defaultPrompt;
+            logger.warn('promptService: Could not read from system_settings, using fallback without caching failure', { error: error.message });
+            return cachedPrompt || defaultPrompt;
         }
 
         if (data && data.value && data.value.trim().length > 0) {
@@ -39,23 +41,30 @@ export async function getSystemPrompt() {
             isCustom = true;
             lastUpdated = data.updated_at;
             lastUpdatedBy = data.updated_by;
+            cacheExpiresAt = Date.now() + PROMPT_CACHE_TTL_MS;
             logger.info('promptService: Custom prompt loaded successfully from Supabase');
             return cachedPrompt;
         }
-    } catch (err) {
-        logger.error('promptService: Exception reading system prompt, falling back to default', err);
-    }
 
-    cachedPrompt = defaultPrompt;
-    isCustom = false;
-    return defaultPrompt;
+        // Consulta exitosa sin prompt personalizado en BD -> usar versión de fábrica con TTL normal
+        cachedPrompt = defaultPrompt;
+        isCustom = false;
+        lastUpdated = null;
+        lastUpdatedBy = null;
+        cacheExpiresAt = Date.now() + PROMPT_CACHE_TTL_MS;
+        return defaultPrompt;
+    } catch (err) {
+        logger.error('promptService: Exception reading system prompt, falling back without caching failure', err);
+        return cachedPrompt || defaultPrompt;
+    }
 }
 
 /**
- * Retorna los detalles del prompt actual para la vista del Administrador en el CRM
+ * Retorna los detalles del prompt actual para la vista del Administrador en el CRM.
+ * Siempre refresca desde Supabase para reflejar el estado real de BD.
  */
 export async function getPromptDetails() {
-    const activePrompt = await getSystemPrompt();
+    const activePrompt = await getSystemPrompt(true);
 
     return {
         prompt: activePrompt,
@@ -107,11 +116,12 @@ export async function saveSystemPrompt(newPrompt, userEmail = 'admin') {
         logger.warn('promptService: Exception writing to prompt_history', histErr);
     }
 
-    // Actualizar en caliente la memoria del servidor
+    // Actualizar en caliente la memoria del servidor y renovar TTL
     cachedPrompt = trimmedPrompt;
     isCustom = true;
     lastUpdated = now;
     lastUpdatedBy = userEmail;
+    cacheExpiresAt = Date.now() + PROMPT_CACHE_TTL_MS;
 
     logger.info('promptService: System prompt updated in Supabase and cached in memory', { updatedBy: userEmail });
 
@@ -130,24 +140,28 @@ export async function saveSystemPrompt(newPrompt, userEmail = 'admin') {
 export async function resetSystemPrompt(userEmail = 'admin') {
     logger.info('promptService: Resetting system prompt to default (system.js)');
 
-    try {
-        await supabaseAdmin
-            .from('system_settings')
-            .delete()
-            .eq('key', PROMPT_SETTING_KEY);
-    } catch (err) {
-        logger.warn('promptService: Warning deleting custom prompt from DB', err);
+    const { error: deleteError } = await supabaseAdmin
+        .from('system_settings')
+        .delete()
+        .eq('key', PROMPT_SETTING_KEY);
+
+    if (deleteError) {
+        logger.error('promptService: Error deleting custom prompt from Supabase', deleteError);
+        throw deleteError;
     }
 
     // Registrar en el historial que se restableció a valores de fábrica
     try {
-        await supabaseAdmin
+        const { error: histError } = await supabaseAdmin
             .from('prompt_history')
             .insert({
                 prompt: defaultPrompt,
                 created_at: new Date().toISOString(),
                 created_by: `${userEmail} (Fábrica)`
             });
+        if (histError) {
+            logger.warn('promptService: Could not write reset to prompt_history', { error: histError.message });
+        }
     } catch (histErr) {
         logger.warn('promptService: Exception writing reset to prompt_history', histErr);
     }
@@ -156,6 +170,7 @@ export async function resetSystemPrompt(userEmail = 'admin') {
     isCustom = false;
     lastUpdated = null;
     lastUpdatedBy = null;
+    cacheExpiresAt = Date.now() + PROMPT_CACHE_TTL_MS;
 
     return {
         prompt: defaultPrompt,

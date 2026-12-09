@@ -451,15 +451,26 @@ async function executeAdminTool(toolName, args, adminContext = {}) {
                 const { nuevo_prompt, motivo } = args;
                 const adminEmail = adminContext.adminEmail || 'admin@mas3.com';
 
-                const audit = await analyzePromptToolGaps(nuevo_prompt);
+                let audit = null;
+                let auditError = null;
+                try {
+                    audit = await analyzePromptToolGaps(nuevo_prompt);
+                } catch (err) {
+                    auditError = err.message;
+                    logger.warn('AdminCopilot: Prompt gap audit failed, continuing with save', { error: err.message });
+                }
+
                 const saved = await saveSystemPrompt(nuevo_prompt, adminEmail);
 
                 return {
                     success: true,
                     message: 'System Prompt actualizado y cargado en caliente en el agente comercial',
                     updated_at: saved.updated_at,
-                    audit_has_gaps: audit?.has_gaps || false,
-                    audit_notes: audit?.recommendation || ''
+                    audit_has_gaps: audit?.has_missing_tools || false,
+                    audit_notes: audit?.summary || (auditError ? `Auditoría omitida por error: ${auditError}` : ''),
+                    missing_tools: Array.isArray(audit?.missing_tools)
+                        ? audit.missing_tools.map(t => t.action_title || t.suggested_tool?.name).filter(Boolean)
+                        : []
                 };
             }
 

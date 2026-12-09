@@ -41,8 +41,8 @@ const NATIVE_TOOLS_CATALOG = [
     },
     {
         name: 'agendar_reunion',
-        display_name: 'Agendar Reunión en Google Calendar',
-        description: 'Agenda reuniones en Google Calendar y genera enlaces de Google Meet cuando el cliente confirma fecha y hora.',
+        display_name: 'Enviar Enlace Oficial de Agendamiento',
+        description: 'Entrega el enlace oficial de agenda de Google Appointments para que el cliente elija día y hora directamente, registrando el envío en el CRM.',
         tool_type: 'native'
     },
     {
@@ -55,6 +55,12 @@ const NATIVE_TOOLS_CATALOG = [
         name: 'buscar_proyecto_inmobiliario',
         display_name: 'Buscar Proyectos Inmobiliarios',
         description: 'Busca proyectos residenciales y apartamentos en Bogotá y Cundinamarca.',
+        tool_type: 'native'
+    },
+    {
+        name: 'solicitar_agente_humano',
+        display_name: 'Transferir a Agente Humano (Pausar IA + Notificación)',
+        description: 'Pausa la IA (activa Modo Humano en el chat) y envía notificación por plantilla de Twilio al equipo de asesores cuando el cliente pide hablar con una persona real.',
         tool_type: 'native'
     }
 ];

@@ -443,7 +443,8 @@ async function executeAdminTool(toolName, args, adminContext = {}) {
                     is_custom: details.is_custom,
                     last_updated: details.updated_at,
                     updated_by: details.updated_by,
-                    prompt_preview: details.prompt ? details.prompt.slice(0, 500) + '...' : ''
+                    prompt: details.prompt || '',
+                    prompt_length: details.prompt ? details.prompt.length : 0
                 };
             }
 

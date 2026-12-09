@@ -12,6 +12,7 @@ import { updateChatTagTool } from "../tools/chatTaggingTool.js";
 import { agendarReunionTool } from "../tools/calendarTool.js";
 import { crmSyncTool } from "../tools/crmSyncTool.js";
 import { buscarProyectoInmobiliarioTool } from "../tools/realEstateTool.js";
+import { humanHandoffTool } from "../tools/humanHandoffTool.js";
 import { PostgresSaver } from "../checkpoints/postgresSaver.js";
 import { createOpenAIModel } from "../services/openai.js";
 import { supabaseAdmin } from "../services/supabase.js";
@@ -53,7 +54,8 @@ export async function createAgent() {
             updateChatTagTool,
             agendarReunionTool,
             crmSyncTool,
-            buscarProyectoInmobiliarioTool
+            buscarProyectoInmobiliarioTool,
+            humanHandoffTool
         ];
         const dynamicTools = await getActiveDynamicTools();
         const tools = [...staticTools, ...dynamicTools];
@@ -144,11 +146,18 @@ export async function createAgent() {
 
 ${calendarTable}
 
-4. INSTRUCCIÓN PARA AGENDAR: Cuando el usuario diga "el martes", "mañana", "el próximo miércoles", busca el día exacto en la tabla determinista anterior y genera el parámetro fecha_hora_iso con el año ${now.getFullYear()} y la hora acordada (ejemplo: "${now.getFullYear()}-07-28T09:00:00-05:00").
+4. INSTRUCCIÓN OBLIGATORIA PARA AGENDAMIENTO DE CITAS:
+   - NUNCA intentes agendar reuniones manualmente pidiendo día, hora o correo electrónico por el chat, ni digas que hubo un problema técnico al agendar.
+   - Cuando el cliente exprese interés en agendar una reunión o videollamada, ejecuta INMEDIATAMENTE la herramienta \`agendar_reunion\` y compártele el enlace oficial de agenda para que él mismo elija el horario disponible.
+   - Si el cliente te confirma que ya escogió fecha/hora y reservó su cita en el enlace, actualiza INMEDIATAMENTE su etapa en el CRM a "8 - Agendado" usando \`crm_sync_updater\` (guardando la fecha/hora que indicó en \`next_action\`).
 
 📌 REGLA OBLIGATORIA DE IDENTIDAD DEL CLIENTE (HERRAMIENTA \`update_user_display_name\`):
 ${nameRuleBlock}
 2. NUNCA inventes ni guardes nombres de ciudades, conjuntos, proyectos ni "Felipe" como nombre del cliente.
+
+📌 REGLA OBLIGATORIA DE TRASPASO A ASESOR HUMANO (HERRAMIENTA \`solicitar_agente_humano\`):
+1. Cuando el cliente pida hablar con un asesor, agente humano o persona real, DEBES ejecutar OBLIGATORIAMENTE la herramienta \`solicitar_agente_humano\` antes de responder, indicando brevemente el motivo.
+2. Nunca digas que pasaste la conversación a modo humano sin haber ejecutado primero \`solicitar_agente_humano\`.
 --------------------------------------------------`;
 
                 const messages = [

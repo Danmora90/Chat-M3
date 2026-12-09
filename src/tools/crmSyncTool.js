@@ -7,8 +7,10 @@ export const crmSyncTool = tool(
     async ({ funnel_stage, next_action, observaciones }, config) => {
         try {
             const threadId = config.configurable?.thread_id;
-            if (!threadId) return "Error: No se pudo identificar la sesión actual.";
-            const chatId = threadId.replace('conversation_', '');
+            const chatId =
+                config.configurable?.chatId ||
+                (threadId ? threadId.replace(/^conversation_/, '').split('_')[0] : null);
+            if (!chatId) return "Error: No se pudo identificar la sesión actual.";
 
             // Actualizar tabla chats
             const chatPayload = { updated_at: new Date().toISOString() };
@@ -55,7 +57,7 @@ export const crmSyncTool = tool(
     },
     {
         name: "crm_sync_updater",
-        description: "Úsala para actualizar la etapa del embudo comercial del cliente (1 - Lead, 2 - Contactado, 3 - Interesado, 4 - Cita Agendada, 5 - Cotizado, 6 - En Negociación, 7 - Ganado) y registrar la próxima acción a realizar o notas de seguimiento.",
+        description: "Úsala para actualizar la etapa oficial del embudo comercial del cliente en Supabase (ej: '6 - Lead', '8 - Agendado', '1 - No tiene presupuesto', '3 - Le entregan lejos', '5 - Pidio info', '12 - No agendo') y registrar la próxima acción o fecha acordada.",
         schema: z.object({
             funnel_stage: z.enum([
                 '1 - No tiene presupuesto',

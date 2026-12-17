@@ -1,4 +1,4 @@
-import { tool } from "@langchain/core/tools";
+import { defineTool as tool } from "./toolFactory.js";
 import { z } from "zod";
 import { supabaseAdmin, updateUser } from "../services/supabase.js";
 import { logger } from "../middleware/logger.js";

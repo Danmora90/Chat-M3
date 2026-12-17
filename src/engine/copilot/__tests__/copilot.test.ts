@@ -320,7 +320,6 @@ function createInMemoryDb() {
       cacheInvalidatedCount += 1;
     },
     invalidateCustomToolsCache: () => {},
-    resetAgentInstance: () => {},
     setSystemSetting: async (key: string, value: string) => {
       const existing = tables.system_settings.find((s) => s.key === key);
       if (existing) existing.value = value;

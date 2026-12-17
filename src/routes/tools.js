@@ -7,7 +7,7 @@ import {
     invalidateCustomToolsCache, 
     testExecuteCustomTool 
 } from '../tools/dynamicToolEngine.js';
-import { resetAgentInstance } from '../agent/graph.js';
+import { invalidateDeclarativeCache } from '../../dist-engine/mastra/index.js';
 
 const router = express.Router();
 
@@ -138,9 +138,9 @@ router.post('/', catchAsync(async (req, res) => {
         throw error;
     }
 
-    // Invalidar caché y reiniciar agente para aplicar cambios de inmediato
+    // Invalidar caché declarativa y de herramientas para aplicar cambios de inmediato
     invalidateCustomToolsCache();
-    resetAgentInstance();
+    invalidateDeclarativeCache();
 
     res.status(201).json({
         success: true,
@@ -218,9 +218,9 @@ router.put('/:id', catchAsync(async (req, res) => {
 
     if (error) throw error;
 
-    // Invalidar caché y reiniciar agente
+    // Invalidar caché declarativa y de herramientas
     invalidateCustomToolsCache();
-    resetAgentInstance();
+    invalidateDeclarativeCache();
 
     res.json({
         success: true,
@@ -243,9 +243,9 @@ router.delete('/:id', catchAsync(async (req, res) => {
 
     if (error) throw error;
 
-    // Invalidar caché y reiniciar agente
+    // Invalidar caché declarativa y de herramientas
     invalidateCustomToolsCache();
-    resetAgentInstance();
+    invalidateDeclarativeCache();
 
     res.json({
         success: true,

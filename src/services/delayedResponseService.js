@@ -1,7 +1,5 @@
-import { getAgent } from '../agent/graph.js';
 import { supabaseAdmin, saveMessage } from './supabase.js';
 import { sendWhatsAppMessage } from './twilio.js';
-import { generateThreadId } from '../utils/session.js';
 import { extractAndSaveClientNameIfMissing } from './nameExtractorService.js';
 import { logger } from '../middleware/logger.js';
 
@@ -185,43 +183,16 @@ export const delayedResponseService = {
                 combinedPreview: combinedMessage.slice(0, 100)
             });
 
-            // 4. Invocar al agente (Mastra si USE_MASTRA_AGENT=true, LangGraph por defecto)
-            let responseText = '';
-            const useMastra = process.env.USE_MASTRA_AGENT === 'true';
-
-            if (useMastra) {
-                const { runFelipeTurn } = await import('../../dist-engine/mastra/index.js');
-                const mastraResult = await runFelipeTurn({
-                    chatId,
-                    userId: task.userId,
-                    userPhone: task.userPhone,
-                    messageContent: combinedMessage,
-                    channel: 'whatsapp'
-                });
-                responseText = mastraResult.reply || '';
-            } else {
-                const agent = await getAgent();
-                const threadId = generateThreadId(chatId);
-                const config = {
-                    configurable: {
-                        thread_id: threadId,
-                        chatId,
-                        userId: task.userId
-                    }
-                };
-
-                const result = await agent.invoke(
-                    {
-                        messages: [{ role: 'user', content: combinedMessage }],
-                        userPhone: task.userPhone,
-                        chatId,
-                        userId: task.userId
-                    },
-                    config
-                );
-                const lastMessage = result.messages[result.messages.length - 1];
-                responseText = lastMessage?.content || '';
-            }
+            // 4. Invocar al agente Felipe (Mastra)
+            const { runFelipeTurn } = await import('../../dist-engine/mastra/index.js');
+            const mastraResult = await runFelipeTurn({
+                chatId,
+                userId: task.userId,
+                userPhone: task.userPhone,
+                messageContent: combinedMessage,
+                channel: 'whatsapp'
+            });
+            const responseText = mastraResult.reply || '';
 
             // Red de seguridad B1 (asíncrona, sin bloquear): si el agente no ejecutó update_user_display_name,
             // intenta extraer y guardar el nombre automáticamente solo si el usuario aún no tiene nombre confirmado.

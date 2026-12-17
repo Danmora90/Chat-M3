@@ -1,7 +1,7 @@
 {
     "name": "whatsapp-ai-assistant",
     "version": "1.0.0",
-    "description": "WhatsApp AI Assistant powered by LangGraph, OpenAI, and Twilio",
+    "description": "WhatsApp & Meta AI Assistant powered by Mastra, Temporal, OpenAI, and Twilio",
     "main": "src/server.js",
     "type": "module",
     "engines": {
@@ -25,7 +25,8 @@
     "keywords": [
         "whatsapp",
         "ai",
-        "langgraph",
+        "mastra",
+        "temporal",
         "twilio",
         "chatbot"
     ],
@@ -33,9 +34,6 @@
     "license": "MIT",
     "dependencies": {
         "@ai-sdk/openai": "^4.0.139",
-        "@langchain/core": "^0.3.21",
-        "@langchain/langgraph": "^0.0.34",
-        "@langchain/openai": "^0.3.15",
         "@mastra/core": "^1.90.0",
         "@supabase/supabase-js": "^2.39.0",
         "@temporalio/activity": "^1.28.0",

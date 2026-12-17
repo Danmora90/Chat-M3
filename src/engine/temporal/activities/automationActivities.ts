@@ -18,7 +18,6 @@ export interface AutomationActivitiesDeps {
     metadata?: Record<string, any>,
     messageSid?: string | null
   ) => Promise<any>;
-  updateAgentMemory: (chatId: string, messages: any, extraState?: Record<string, any>) => Promise<void>;
   httpClient: typeof axios;
   logger: {
     info: (msg: string, meta?: Record<string, any>) => void;
@@ -32,10 +31,9 @@ let defaultDepsPromise: Promise<AutomationActivitiesDeps> | null = null;
 async function getDefaultDeps(): Promise<AutomationActivitiesDeps> {
   if (!defaultDepsPromise) {
     defaultDepsPromise = (async () => {
-      const [supabaseMod, twilioMod, graphMod, loggerMod] = await Promise.all([
+      const [supabaseMod, twilioMod, loggerMod] = await Promise.all([
         importLegacyModule('services/supabase.js'),
         importLegacyModule('services/twilio.js'),
-        importLegacyModule('agent/graph.js'),
         importLegacyModule('middleware/logger.js'),
       ]);
 
@@ -44,7 +42,6 @@ async function getDefaultDeps(): Promise<AutomationActivitiesDeps> {
         sendWhatsAppTemplate: twilioMod.sendWhatsAppTemplate,
         sendWhatsAppMessage: twilioMod.sendWhatsAppMessage,
         saveMessage: supabaseMod.saveMessage,
-        updateAgentMemory: graphMod.updateAgentMemory,
         httpClient: axios,
         logger: loggerMod.logger,
       };
@@ -116,7 +113,6 @@ export function createAutomationActivities(customDeps?: Partial<AutomationActivi
       customDeps.sendWhatsAppTemplate &&
       customDeps.sendWhatsAppMessage &&
       customDeps.saveMessage &&
-      customDeps.updateAgentMemory &&
       customDeps.httpClient &&
       customDeps.logger
     ) {
@@ -188,12 +184,6 @@ export function createAutomationActivities(customDeps?: Partial<AutomationActivi
           template_name: tplRow?.friendly_name || null,
         },
         sendRes?.sid || null
-      );
-
-      await deps.updateAgentMemory(
-        chat.id,
-        { role: 'assistant', content: `[Automatización - ${automationName}]: ${renderedContent}` },
-        { userPhone: chat.users.phone_number, userId: chat.user_id }
       );
 
       return { status: 'sent', messageSid: sendRes?.sid };

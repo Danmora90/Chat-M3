@@ -4,8 +4,7 @@ import type { ProcessBufferedChatTurnInput, ProcessBufferedChatTurnResult } from
 
 export interface ChatActivitiesDeps {
   supabaseAdmin: any;
-  getAgent: () => Promise<any>;
-  generateThreadId: (chatId: string) => string;
+  runFelipeTurn: typeof runFelipeTurn;
   saveMessage: (
     chatId: string,
     userId: string,
@@ -36,16 +35,12 @@ async function getDefaultDeps(): Promise<ChatActivitiesDeps> {
     defaultDepsPromise = (async () => {
       const [
         supabaseMod,
-        graphMod,
-        sessionMod,
         twilioMod,
         metaMod,
         nameExtractorMod,
         loggerMod,
       ] = await Promise.all([
         importLegacyModule('services/supabase.js'),
-        importLegacyModule('agent/graph.js'),
-        importLegacyModule('utils/session.js'),
         importLegacyModule('services/twilio.js'),
         importLegacyModule('services/metaService.js'),
         importLegacyModule('services/nameExtractorService.js'),
@@ -54,8 +49,7 @@ async function getDefaultDeps(): Promise<ChatActivitiesDeps> {
 
       return {
         supabaseAdmin: supabaseMod.supabaseAdmin,
-        getAgent: graphMod.getAgent,
-        generateThreadId: sessionMod.generateThreadId,
+        runFelipeTurn,
         saveMessage: supabaseMod.saveMessage,
         sendWhatsAppMessage: twilioMod.sendWhatsAppMessage,
         sendInstagramMessage: metaMod.sendInstagramMessage,
@@ -73,8 +67,7 @@ export function createChatActivities(customDeps?: Partial<ChatActivitiesDeps>) {
     if (
       customDeps &&
       customDeps.supabaseAdmin &&
-      customDeps.getAgent &&
-      customDeps.generateThreadId &&
+      customDeps.runFelipeTurn &&
       customDeps.saveMessage &&
       customDeps.sendWhatsAppMessage &&
       customDeps.extractAndSaveClientNameIfMissing &&
@@ -158,48 +151,23 @@ export function createChatActivities(customDeps?: Partial<ChatActivitiesDeps>) {
         return { status: 'skipped_paused_or_human', reason: 'human_replied_during_wait' };
       }
 
-      // 3. Invocar al agente (Mastra si USE_MASTRA_AGENT=true, LangGraph como fallback)
+      // 3. Invocar al agente comercial Felipe (Mastra)
       const effectiveChannel = channel || chat.channel || 'whatsapp';
-      const useMastra = process.env.USE_MASTRA_AGENT === 'true';
 
-      deps.logger.info('Temporal ChatActivity: Invoking agent with aggregated messages', {
+      deps.logger.info('Temporal ChatActivity: Invoking Felipe (Mastra) with aggregated messages', {
         chatId,
         messageCount,
         channel: effectiveChannel,
-        engine: useMastra ? 'mastra' : 'langgraph',
       });
 
-      let responseText = '';
-      if (useMastra) {
-        const mastraResult = await runFelipeTurn({
-          chatId,
-          userId,
-          userPhone,
-          messageContent: combinedMessage,
-          channel: effectiveChannel,
-        });
-        responseText = mastraResult.reply || '';
-      } else {
-        const agent = await deps.getAgent();
-        const threadId = deps.generateThreadId(chatId);
-        const result = await agent.invoke(
-          {
-            messages: [{ role: 'user', content: combinedMessage }],
-            userPhone,
-            chatId,
-            userId,
-          },
-          {
-            configurable: {
-              thread_id: threadId,
-              chatId,
-              userId,
-            },
-          }
-        );
-        const lastMessage = result?.messages?.[result.messages.length - 1];
-        responseText = typeof lastMessage?.content === 'string' ? lastMessage.content : '';
-      }
+      const mastraResult = await deps.runFelipeTurn({
+        chatId,
+        userId,
+        userPhone,
+        messageContent: combinedMessage,
+        channel: effectiveChannel,
+      });
+      const responseText = mastraResult.reply || '';
 
       deps
         .extractAndSaveClientNameIfMissing({

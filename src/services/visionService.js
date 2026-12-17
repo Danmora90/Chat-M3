@@ -1,17 +1,13 @@
-import { ChatOpenAI } from "@langchain/openai";
-import { HumanMessage } from "@langchain/core/messages";
+import OpenAI from "openai";
 import { logger } from "../middleware/logger.js";
 import fs from 'fs';
 import axios from 'axios';
 
 /**
- * Servicio para análisis de imágenes usando GPT-4o
+ * Cliente oficial de OpenAI para análisis de imágenes y video usando GPT-4o
  */
-export const visionModel = new ChatOpenAI({
-    modelName: "gpt-4o",
-    temperature: 0.5,
-    maxTokens: 1000,
-    openAIApiKey: process.env.OPENAI_API_KEY,
+export const openaiVisionClient = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
 });
 
 /**
@@ -59,12 +55,15 @@ Responde EXCLUSIVAMENTE con un objeto JSON válido con el siguiente formato:
             });
         }
 
-        const message = new HumanMessage({ content });
-
-        const response = await visionModel.invoke([message]);
+        const response = await openaiVisionClient.chat.completions.create({
+            model: "gpt-4o",
+            temperature: 0.5,
+            max_tokens: 1000,
+            messages: [{ role: "user", content }],
+        });
 
         // Parsear respuesta
-        let responseContent = response.content;
+        let responseContent = response.choices?.[0]?.message?.content || '';
         if (responseContent.includes('```json')) {
             responseContent = responseContent.replace(/```json\n/g, '').replace(/\n```/g, '');
         } else if (responseContent.includes('```')) {
@@ -116,11 +115,10 @@ export async function analyzeImage(imageUrlOrBase64) {
             }
         }
 
-        const message = new HumanMessage({
-            content: [
-                {
-                    type: "text",
-                    text: `Analiza esta imagen minuciosamente actuando como un arquitecto experto de MAS.3 y escáner OCR de máxima precisión.
+        const content = [
+            {
+                type: "text",
+                text: `Analiza esta imagen minuciosamente actuando como un arquitecto experto de MAS.3 y escáner OCR de máxima precisión.
 
 1. Identifica el TIPO DE CONTENIDO:
    - ¿Es un PLANO ARQUITECTÓNICO? (distribución de apartamento, cotas, medidas, nombres de áreas).
@@ -140,43 +138,47 @@ Responde EXCLUSIVAMENTE con un objeto JSON válido (sin markdown, sin \`\`\`) co
   "description": "descripción arquitectónica y visual detallada del espacio o plano...",
   "summary": "resumen en 1 frase para que el asesor IA responda con total conocimiento de lo que el cliente envió"
 }`
-                },
-                {
-                    type: "image_url",
-                    image_url: {
-                        url: finalImageUrl
-                    }
+            },
+            {
+                type: "image_url",
+                image_url: {
+                    url: finalImageUrl
                 }
-            ]
+            }
+        ];
+
+        const response = await openaiVisionClient.chat.completions.create({
+            model: "gpt-4o",
+            temperature: 0.5,
+            max_tokens: 1000,
+            messages: [{ role: "user", content }],
         });
 
-        const response = await visionModel.invoke([message]);
-
         // Limpiar la respuesta para asegurar que es JSON válido
-        let content = response.content;
+        let responseText = response.choices?.[0]?.message?.content || '';
 
         // Eliminar bloques de código de markdown si el modelo los incluye
-        if (content.includes('```json')) {
-            content = content.replace(/```json\n/g, '').replace(/\n```/g, '');
-        } else if (content.includes('```')) {
-            content = content.replace(/```\n/g, '').replace(/\n```/g, '');
+        if (responseText.includes('```json')) {
+            responseText = responseText.replace(/```json\n/g, '').replace(/\n```/g, '');
+        } else if (responseText.includes('```')) {
+            responseText = responseText.replace(/```\n/g, '').replace(/\n```/g, '');
         }
 
         try {
-            const analysis = JSON.parse(content);
+            const analysis = JSON.parse(responseText);
             logger.info('Image analysis completed successfully', {
                 space_type: analysis.space_type,
                 is_blueprint: analysis.is_blueprint
             });
             return analysis;
         } catch (parseError) {
-            logger.error('Error parsing vision response JSON', { content });
+            logger.error('Error parsing vision response JSON', { content: responseText });
             return {
                 is_blueprint: false,
                 space_type: "otro",
                 text_content: "",
-                description: content,
-                summary: content,
+                description: responseText,
+                summary: responseText,
                 raw_response: true
             };
         }

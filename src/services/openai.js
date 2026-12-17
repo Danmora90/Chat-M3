@@ -1,16 +1,13 @@
-import { ChatOpenAI } from "@langchain/openai";
+import OpenAI from "openai";
 
 /**
- * Crea y configura el modelo de OpenAI
- * @returns {ChatOpenAI} Modelo configurado
+ * Crea y configura el cliente oficial de OpenAI
+ * @returns {OpenAI} Cliente configurado
  */
-export function createOpenAIModel() {
-    const parsedTemp = Number.parseFloat(process.env.OPENAI_TEMPERATURE ?? '0.2');
-    const temperature = Number.isFinite(parsedTemp) ? parsedTemp : 0.2;
-
-    return new ChatOpenAI({
-        modelName: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
-        temperature,
-        openAIApiKey: process.env.OPENAI_API_KEY,
+export function createOpenAIClient() {
+    return new OpenAI({
+        apiKey: process.env.OPENAI_API_KEY,
     });
 }
+
+export const createOpenAIModel = createOpenAIClient;

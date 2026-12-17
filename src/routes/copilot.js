@@ -12,7 +12,7 @@ router.use(authMiddleware);
 router.use(requireRole('ADMIN'));
 
 function isMastraCopilotEnabled() {
-    return process.env.USE_MASTRA_COPILOT === 'true' || process.env.USE_MASTRA_AGENT === 'true';
+    return process.env.USE_LEGACY_COPILOT !== 'true';
 }
 
 async function loadCopilotEngine() {

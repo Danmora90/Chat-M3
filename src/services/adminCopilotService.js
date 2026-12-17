@@ -4,7 +4,7 @@ import { twilioContentService } from './twilioContentService.js';
 import { getPromptDetails, saveSystemPrompt, resetSystemPrompt, getPromptHistory } from './promptService.js';
 import { analyzePromptToolGaps } from './promptGapService.js';
 import { invalidateCustomToolsCache, testExecuteCustomTool } from '../tools/dynamicToolEngine.js';
-import { resetAgentInstance } from '../agent/graph.js';
+import { invalidateDeclarativeCache } from '../../dist-engine/mastra/index.js';
 import { getAllSystemSettings, setSystemSetting, ALLOWED_SYSTEM_SETTINGS } from './systemConfigService.js';
 import { logger } from '../middleware/logger.js';
 
@@ -1051,7 +1051,7 @@ async function executeAdminTool(toolName, args, adminContext = {}) {
                 if (error) throw error;
 
                 invalidateCustomToolsCache();
-                resetAgentInstance();
+                invalidateDeclarativeCache();
 
                 return {
                     success: true,
@@ -1093,7 +1093,7 @@ async function executeAdminTool(toolName, args, adminContext = {}) {
                 if (error) throw error;
 
                 invalidateCustomToolsCache();
-                resetAgentInstance();
+                invalidateDeclarativeCache();
 
                 return {
                     success: true,
@@ -1125,7 +1125,7 @@ async function executeAdminTool(toolName, args, adminContext = {}) {
                 if (error) throw error;
 
                 invalidateCustomToolsCache();
-                resetAgentInstance();
+                invalidateDeclarativeCache();
 
                 return {
                     success: true,

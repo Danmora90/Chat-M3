@@ -27,7 +27,6 @@ export interface ConfigManagerDeps {
   loadDeclarativeConfig: (forceRefresh?: boolean) => Promise<DeclarativeConfig>;
   invalidateDeclarativeCache: () => void;
   invalidateCustomToolsCache: () => void;
-  resetAgentInstance: () => void;
   setSystemSetting: (key: string, value: string, updatedBy?: string) => Promise<any>;
   validateSystemSetting?: (key: string, value: string) => string | null;
 }
@@ -37,11 +36,10 @@ let defaultDepsPromise: Promise<ConfigManagerDeps> | null = null;
 async function getDefaultDeps(): Promise<ConfigManagerDeps> {
   if (!defaultDepsPromise) {
     defaultDepsPromise = (async () => {
-      const [supabaseMod, sysConfigMod, dynamicEngineMod, graphMod] = await Promise.all([
+      const [supabaseMod, sysConfigMod, dynamicEngineMod] = await Promise.all([
         importLegacyModule('services/supabase.js'),
         importLegacyModule('services/systemConfigService.js'),
         importLegacyModule('tools/dynamicToolEngine.js'),
-        importLegacyModule('agent/graph.js'),
       ]);
 
       return {
@@ -49,7 +47,6 @@ async function getDefaultDeps(): Promise<ConfigManagerDeps> {
         loadDeclarativeConfig,
         invalidateDeclarativeCache,
         invalidateCustomToolsCache: dynamicEngineMod.invalidateCustomToolsCache,
-        resetAgentInstance: graphMod.resetAgentInstance,
         setSystemSetting: sysConfigMod.setSystemSetting,
         validateSystemSetting: (key: string, value: string) => {
           const spec = sysConfigMod.ALLOWED_SYSTEM_SETTINGS?.[key];
@@ -70,7 +67,6 @@ async function resolveDeps(overrides?: Partial<ConfigManagerDeps>): Promise<Conf
   ) {
     return {
       invalidateCustomToolsCache: () => {},
-      resetAgentInstance: () => {},
       ...overrides,
     } as ConfigManagerDeps;
   }
@@ -401,7 +397,6 @@ async function getNextEntityVersion(
 function invalidateAllRuntimeCaches(deps: ConfigManagerDeps) {
   deps.invalidateDeclarativeCache();
   deps.invalidateCustomToolsCache();
-  deps.resetAgentInstance();
 }
 
 export async function applyDeclarativeChange(

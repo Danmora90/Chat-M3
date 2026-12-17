@@ -4,7 +4,7 @@ import path from 'path';
 import os from 'os';
 import { logger } from '../middleware/logger.js';
 import { catchAsync } from '../utils/errors.js';
-import { getAgent, updateAgentMemory } from '../agent/graph.js';
+import { runFelipeTurn } from '../../dist-engine/mastra/index.js';
 import { 
     getOrCreateMetaUser, 
     getOrCreateMetaChat, 
@@ -468,17 +468,6 @@ async function handleDirectMessage(event, isInstagramObject, storeId, entryId) {
                 platform
             });
 
-            await updateAgentMemory(
-                chat.id,
-                {
-                    role: 'user',
-                    content: promptContext
-                },
-                {
-                    userId: user.id
-                }
-            );
-
             // Red de seguridad B1 en modo humano (Meta DM)
             extractAndSaveClientNameIfMissing({
                 chatId: chat.id,
@@ -612,26 +601,14 @@ async function executeBufferedMetaResponse(chatId) {
             promptLength: combinedPrompt.length
         });
 
-        // 3. Invocar al agente IA
-        const agent = await getAgent();
-        const threadId = generateThreadId(chatId);
-        const config = {
-            configurable: {
-                thread_id: threadId,
-                chatId,
-                userId
-            }
-        };
-
-        const result = await agent.invoke(
-            {
-                messages: [{ role: 'user', content: combinedPrompt }],
-                userPhone: `${platform}:${senderId}`,
-                chatId,
-                userId
-            },
-            config
-        );
+        // 3. Invocar al agente IA (Mastra)
+        const mastraResult = await runFelipeTurn({
+            chatId,
+            userId,
+            userPhone: `${platform}:${senderId}`,
+            messageContent: combinedPrompt,
+            channel: platform
+        });
 
         // Red de seguridad B1 (asíncrona) para DMs de Instagram/Facebook
         extractAndSaveClientNameIfMissing({
@@ -640,8 +617,7 @@ async function executeBufferedMetaResponse(chatId) {
             latestUserMessage: combinedPrompt
         }).catch(() => {});
 
-        const lastMessage = result.messages[result.messages.length - 1];
-        const responseText = lastMessage?.content || '';
+        const responseText = mastraResult.reply || '';
 
         // Si el agente produjo un texto vacío o se activó la directiva interna de silencio
         if (!responseText || responseText.trim().length === 0) {
@@ -915,31 +891,10 @@ async function processCommentReply({ commentId, mediaId, authorId, authorName, c
                 postScope
             });
 
-            await updateAgentMemory(
-                chat.id,
-                {
-                    role: 'user',
-                    content: displayContent
-                },
-                {
-                    userId: user.id,
-                    threadId
-                }
-            );
-
             return;
         }
 
         // 6. Invocar el agente con contexto enriquecido de la publicación y video
-        const agent = await getAgent();
-        const config = {
-            configurable: {
-                thread_id: threadId,
-                chatId: chat.id,
-                userId: user.id
-            }
-        };
-
         const contextDetails = [];
         if (mediaDetails?.caption) {
             contextDetails.push(`- Título o texto publicado en redes: "${mediaDetails.caption}"`);
@@ -972,18 +927,15 @@ async function processCommentReply({ commentId, mediaId, authorId, authorName, c
                 : `El usuario @${authorName || 'cliente'} interactuó con una de nuestras publicaciones en redes sociales. Genera un saludo cordial y breve (máximo 2 frases) agradeciendo su interés e invitándolo a consultarnos por mensaje privado sobre sus proyectos.`;
         }
 
-        const result = await agent.invoke(
-            {
-                messages: [{ role: 'user', content: promptInstruction }],
-                userPhone: `${platform}:${authorId}`,
-                chatId: chat.id,
-                userId: user.id
-            },
-            config
-        );
+        const mastraResult = await runFelipeTurn({
+            chatId: chat.id,
+            userId: user.id,
+            userPhone: `${platform}:${authorId}`,
+            messageContent: promptInstruction,
+            channel: platform
+        });
 
-        const lastMessage = result.messages[result.messages.length - 1];
-        const responseText = lastMessage.content;
+        const responseText = mastraResult.reply || '';
 
         // 7. Intentar publicar en Meta Graph API
         let replyResult = null;

@@ -4,3 +4,4 @@ node_modules/
 google-credentials.json
 *.log
 .ig-burner-session/
+dist-engine/

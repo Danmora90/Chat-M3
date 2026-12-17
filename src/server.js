@@ -129,8 +129,12 @@ app.listen(PORT, () => {
     console.log(`🏥 Health check: http://localhost:${PORT}/health`);
     console.log(`📱 Webhook: http://localhost:${PORT}/m3/whatsapp\n`);
 
-    // Iniciar worker de automatizaciones en segundo plano (cada 60 segundos)
-    startAutomationWorker(60);
+    // Iniciar worker de automatizaciones en segundo plano solo si Temporal no está habilitado
+    if (process.env.USE_TEMPORAL_WORKFLOWS === 'true') {
+        logger.info('Temporal workflows enabled (USE_TEMPORAL_WORKFLOWS=true); skipping legacy polling automationWorker.');
+    } else {
+        startAutomationWorker(60);
+    }
 });
 
 // Manejo de errores no capturados

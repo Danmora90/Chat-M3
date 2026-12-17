@@ -152,6 +152,10 @@ function resolveTemplateVariables(rawVariables = {}, chat = {}, project = null) 
     return resolved;
 }
 
+async function loadTemporalClient() {
+    return import('../../dist-engine/temporal/client.js');
+}
+
 export const automationService = {
     /**
      * Dispara los flujos asociados a un cambio de etapa de embudo (funnel_stage)
@@ -160,6 +164,30 @@ export const automationService = {
      */
     async triggerFlowForStage(chatId, stage) {
         if (!chatId || !stage) return;
+
+        if (process.env.USE_TEMPORAL_WORKFLOWS === 'true') {
+            try {
+                const { triggerEventAutomations } = await loadTemporalClient();
+                const startedIds = await triggerEventAutomations({
+                    eventType: 'stage.changed',
+                    chatId,
+                    payload: { stage }
+                });
+                logger.info('Automations (Temporal): Triggered stage.changed workflows', {
+                    chatId,
+                    stage,
+                    workflowCount: startedIds.length,
+                    startedIds
+                });
+                return;
+            } catch (temporalErr) {
+                logger.error('Automations (Temporal): Failed to trigger stage.changed, falling back to legacy queue', {
+                    chatId,
+                    stage,
+                    error: temporalErr.message
+                });
+            }
+        }
 
         try {
             logger.info('Automations: Checking flows for stage change', { chatId, stage });
@@ -249,6 +277,24 @@ export const automationService = {
      */
     async onCustomerReplied(chatId) {
         if (!chatId) return;
+
+        if (process.env.USE_TEMPORAL_WORKFLOWS === 'true') {
+            try {
+                const { signalCustomerReplied } = await loadTemporalClient();
+                const signalled = await signalCustomerReplied(chatId);
+                if (signalled > 0) {
+                    logger.info('Automations (Temporal): Signalled customerReplied to running workflows', {
+                        chatId,
+                        signalled
+                    });
+                }
+            } catch (temporalErr) {
+                logger.warn('Automations (Temporal): Could not signal customerReplied', {
+                    chatId,
+                    error: temporalErr.message
+                });
+            }
+        }
 
         try {
             const { data: cancelled, error } = await supabaseAdmin

@@ -32,6 +32,45 @@ function calculateRandomDelayMs() {
     return seconds * 1000;
 }
 
+function scheduleInMemory({ chatId, userPhone, userId, messageContent, delayMs }) {
+    if (pendingResponses.has(chatId)) {
+        const currentTask = pendingResponses.get(chatId);
+        currentTask.messages.push(messageContent);
+        const remainingSeconds = Math.max(0, Math.round((currentTask.fireAt - Date.now()) / 1000));
+
+        logger.info('DelayedResponse: Buffered additional message from user during wait interval', {
+            chatId,
+            totalBuffered: currentTask.messages.length,
+            remainingSeconds
+        });
+        return;
+    }
+
+    const resolvedDelayMs = delayMs ?? calculateRandomDelayMs();
+    const delaySeconds = Math.round(resolvedDelayMs / 1000);
+    const now = Date.now();
+
+    logger.info('DelayedResponse: Scheduled humanized response interval', {
+        chatId,
+        userPhone,
+        delaySeconds,
+        delayMinutes: (delaySeconds / 60).toFixed(1)
+    });
+
+    const timeoutId = setTimeout(async () => {
+        await delayedResponseService.executeDelayedResponse(chatId);
+    }, resolvedDelayMs);
+
+    pendingResponses.set(chatId, {
+        timeoutId,
+        scheduledAt: now,
+        fireAt: now + resolvedDelayMs,
+        messages: [messageContent],
+        userPhone,
+        userId
+    });
+}
+
 export const delayedResponseService = {
     /**
      * Programa o acumula la respuesta de la IA con un intervalo aleatorio humano
@@ -40,48 +79,43 @@ export const delayedResponseService = {
      * @param {string} params.userPhone - Teléfono del cliente
      * @param {string} params.userId - ID del usuario en Supabase
      * @param {string} params.messageContent - Contenido del mensaje recibido
+     * @param {string} [params.channel='whatsapp'] - Canal de mensajería
      */
-    scheduleResponse({ chatId, userPhone, userId, messageContent }) {
+    scheduleResponse({ chatId, userPhone, userId, messageContent, channel = 'whatsapp' }) {
         if (!chatId || !messageContent) return;
 
-        // Si ya hay un temporizador activo para este chat, acumulamos el mensaje (debouncing/buffering)
-        if (pendingResponses.has(chatId)) {
-            const currentTask = pendingResponses.get(chatId);
-            currentTask.messages.push(messageContent);
-            const remainingSeconds = Math.max(0, Math.round((currentTask.fireAt - Date.now()) / 1000));
+        const delayMs = calculateRandomDelayMs();
 
-            logger.info('DelayedResponse: Buffered additional message from user during wait interval', {
-                chatId,
-                totalBuffered: currentTask.messages.length,
-                remainingSeconds
-            });
+        if (process.env.USE_TEMPORAL_WORKFLOWS === 'true') {
+            import('../../dist-engine/temporal/client.js')
+                .then(({ enqueueDebouncedChatMessage }) =>
+                    enqueueDebouncedChatMessage({
+                        chatId,
+                        userPhone,
+                        userId,
+                        channel,
+                        messageContent,
+                        delayMs
+                    })
+                )
+                .then(({ workflowId }) => {
+                    logger.info('DelayedResponse (Temporal): Enqueued debounced message', {
+                        chatId,
+                        workflowId,
+                        delaySeconds: Math.round(delayMs / 1000)
+                    });
+                })
+                .catch((err) => {
+                    logger.error('DelayedResponse (Temporal): Failed to enqueue, falling back to in-memory timer', {
+                        chatId,
+                        error: err.message
+                    });
+                    scheduleInMemory({ chatId, userPhone, userId, messageContent, delayMs });
+                });
             return;
         }
 
-        // Generar retardo aleatorio entre 1 y 5 minutos
-        const delayMs = calculateRandomDelayMs();
-        const delaySeconds = Math.round(delayMs / 1000);
-        const now = Date.now();
-
-        logger.info('DelayedResponse: Scheduled humanized response interval', {
-            chatId,
-            userPhone,
-            delaySeconds,
-            delayMinutes: (delaySeconds / 60).toFixed(1)
-        });
-
-        const timeoutId = setTimeout(async () => {
-            await delayedResponseService.executeDelayedResponse(chatId);
-        }, delayMs);
-
-        pendingResponses.set(chatId, {
-            timeoutId,
-            scheduledAt: now,
-            fireAt: now + delayMs,
-            messages: [messageContent],
-            userPhone,
-            userId
-        });
+        scheduleInMemory({ chatId, userPhone, userId, messageContent, delayMs });
     },
 
     /**
@@ -230,6 +264,21 @@ export const delayedResponseService = {
             clearTimeout(task.timeoutId);
             pendingResponses.delete(chatId);
             logger.info('DelayedResponse: Cancelled pending response timer', { chatId });
+        }
+        if (process.env.USE_TEMPORAL_WORKFLOWS === 'true') {
+            import('../../dist-engine/temporal/client.js')
+                .then(({ signalHumanPaused }) => signalHumanPaused(chatId, 'human_handoff'))
+                .then((signalled) => {
+                    if (signalled) {
+                        logger.info('DelayedResponse (Temporal): Signalled humanPaused to debounce workflow', { chatId });
+                    }
+                })
+                .catch((err) => {
+                    logger.warn('DelayedResponse (Temporal): Could not signal humanPaused', {
+                        chatId,
+                        error: err.message
+                    });
+                });
         }
     },
 

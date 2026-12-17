@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": "src/engine",
+    "outDir": "dist-engine",
+    "strict": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "declaration": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "src/engine/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist-engine",
+    "src/engine/**/__tests__/**"
+  ]
+}

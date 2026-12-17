@@ -15,6 +15,7 @@
         "dev:temporal-worker": "tsx watch src/engine/temporal/worker.ts",
         "test:temporal": "tsx --test src/engine/temporal/__tests__/workflows.test.ts",
         "test:mastra": "tsx --test src/engine/mastra/__tests__/felipe.test.ts",
+        "test:copilot": "tsx --test src/engine/copilot/__tests__/copilot.test.ts",
         "test": "jest",
         "test:watch": "jest --watch",
         "test:coverage": "jest --coverage",

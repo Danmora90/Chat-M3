@@ -9,24 +9,54 @@ const router = Router();
 // Proteger todas las rutas del CRM comercial: requiere usuario autenticado y activo
 router.use(authMiddleware);
 
+// 0. Obtener catálogo dinámico de etapas/categorías del embudo CRM
+router.get("/stages", async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from("crm_stages")
+            .select("id, slug, label, description, sort_order, color, is_system, is_active")
+            .eq("is_active", true)
+            .order("sort_order", { ascending: true });
+
+        if (error) throw error;
+
+        res.json({
+            success: true,
+            data: data || []
+        });
+    } catch (error) {
+        logger.error("Error fetching CRM stages:", error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
 // 1. Obtener datos estructurados para el Tablero Kanban
 router.get("/kanban", async (req, res) => {
     try {
-        // Definir etapas válidas oficiales
-        const VALID_STAGES = new Set([
-            '1 - No tiene presupuesto',
-            '2 - Credito negado',
-            '3 - Le entregan lejos',
-            '4 - Escribió',
-            '5 - Pidio info',
-            '6 - Lead',
-            '7 - No asistio',
-            '8 - Agendado',
-            '9 - Cotizado',
-            '10 - Cliente',
-            '11 - Perdido',
-            '12 - No agendo'
-        ]);
+        // Leer etapas válidas desde crm_stages con fallback a las 12 oficiales
+        const { data: stageRows } = await supabaseAdmin
+            .from("crm_stages")
+            .select("label")
+            .eq("is_active", true);
+
+        const VALID_STAGES = new Set(
+            stageRows && stageRows.length > 0
+                ? stageRows.map(s => s.label)
+                : [
+                    '1 - No tiene presupuesto',
+                    '2 - Credito negado',
+                    '3 - Le entregan lejos',
+                    '4 - Escribió',
+                    '5 - Pidio info',
+                    '6 - Lead',
+                    '7 - No asistio',
+                    '8 - Agendado',
+                    '9 - Cotizado',
+                    '10 - Cliente',
+                    '11 - Perdido',
+                    '12 - No agendo'
+                ]
+        );
 
         const LEGACY_STAGE_MAP = {
             '5 - Cotizado': '6 - Lead',

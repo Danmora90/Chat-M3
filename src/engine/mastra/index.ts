@@ -1,4 +1,5 @@
 import { Mastra } from '@mastra/core';
+import { createCopilotAgent } from '../copilot/copilotAgent.js';
 import { createFelipeAgent } from './felipeAgent.js';
 
 export const felipeDefaultAgent = createFelipeAgent({
@@ -6,9 +7,12 @@ export const felipeDefaultAgent = createFelipeAgent({
     'Eres Felipe, arquitecto asesor de Mas3. Este agente base se configura dinámicamente por turno desde Supabase.',
 });
 
+export const copilotDefaultAgent = createCopilotAgent();
+
 export const mastra = new Mastra({
   agents: {
     felipe: felipeDefaultAgent,
+    copilot: copilotDefaultAgent,
   },
 });
 

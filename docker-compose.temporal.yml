@@ -28,7 +28,6 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PWD: temporal_password
       POSTGRES_SEEDS: temporal-postgres
-      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
     ports:
       - "7233:7233"
 

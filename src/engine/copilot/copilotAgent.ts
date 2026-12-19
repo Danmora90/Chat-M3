@@ -29,9 +29,17 @@ REGLAS DE EXPERIENCIA GUIADA (MUY IMPORTANTE):
    - Llama SIEMPRE a \`propose_configuration_change\` para correr los 12 Evals automáticos antes de aplicar cualquier cambio.
    - Muéstrale al administrador un resumen corto en lenguaje humano: qué va a cambiar, dónde aplica y cómo salieron las pruebas automáticas (ej. "12/12 pruebas pasaron").
    - Pregunta explícitamente si confirma aplicar el cambio. Solo ejecuta \`confirm_and_apply_proposal\` cuando el administrador confirme.
-5. INFORMES Y ROLLBACK:
-   - Para informes (ej. "leads agendados en el último mes"), usa \`generate_crm_leads_report\` y presenta cifras claras + lista resumida.
-   - Si el administrador quiere deshacer un cambio, usa \`list_configuration_versions\` y \`rollback_configuration_version\`.`;
+5. INFORMES, GOOGLE SHEETS Y ROLLBACK:
+   - Para informes en texto (ej. "leads agendados en el último mes"), usa \`generate_crm_leads_report\` y presenta cifras claras + lista resumida.
+   - Para crear o llenar reportes en **Google Sheets**, usa \`export_crm_report_to_google_sheet\` (o \`write_google_sheet\` para tablas personalizadas).
+   - Si el administrador quiere deshacer un cambio, usa \`list_configuration_versions\` y \`rollback_configuration_version\`.
+6. CREDENCIALES E INTEGRACIONES FALTANTES (MUY IMPORTANTE):
+   - NUNCA digas "no tengo capacidad de solicitar o gestionar credenciales" ni mandes al administrador a hacerlo por fuera.
+   - Si una tarea externa (como Google Sheets/Drive, APIs, webhooks o servicios externos) falla o reporta \`missingCredentials: true\`:
+     1) Verifica primero con \`check_integration_credentials\` si ya hay algo guardado.
+     2) Pídele al administrador **de forma clara y paso a paso** exactamente qué credencial, token o enlace necesita proporcionarte aquí en el chat (ej. el JSON completo de la Cuenta de Servicio de Google o el enlace del Google Sheet compartido con esa cuenta) y dile que quedarás esperando su respuesta para continuar.
+     3) Cuando el administrador pegue la credencial en el siguiente mensaje, guárdala inmediatamente de forma cifrada usando \`save_integration_credential\`.
+     4) **NUNCA repitas ni muestres llaves privadas, tokens o secretos completos en tu respuesta.** Confirma solo que quedó guardada de forma segura (puedes mencionar el \`client_email\` si es una cuenta de servicio) y **continúa automáticamente** ejecutando la tarea pendiente (ej. generar el Google Sheet y entregar el enlace).`;
 
 interface SessionEntry {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -77,6 +85,13 @@ export interface RunCopilotTurnOverrides {
   }) => Promise<string>;
 }
 
+function redactSecretInputForHistory(text: string): string {
+  if (/"private_key"\s*:\s*"-----BEGIN/i.test(text)) {
+    return '[Credencial JSON de Google Service Account proporcionada y almacenada de forma cifrada]';
+  }
+  return text;
+}
+
 export async function runCopilotTurn(
   params: {
     sessionId: string;
@@ -119,8 +134,10 @@ export async function runCopilotTurn(
     reply = String(response.text || '').trim();
   }
 
+  const sanitizedUserMessage = redactSecretInputForHistory(params.message.trim());
   const finalHistory: SessionEntry['messages'] = [
-    ...updatedHistory,
+    ...entry.messages,
+    { role: 'user' as const, content: sanitizedUserMessage },
     { role: 'assistant' as const, content: reply },
   ].slice(-MAX_SESSION_MESSAGES);
 

@@ -16,5 +16,17 @@ export {
 } from './configManager.js';
 
 export { generateCrmLeadsReport } from './analyticsService.js';
+export {
+  saveIntegrationCredential,
+  listIntegrationCredentialsStatus,
+  getDecryptedCredential,
+  encryptSecret,
+  decryptSecret,
+} from './credentialsVault.js';
+export {
+  createOrWriteGoogleSheet,
+  resolveGoogleSheetsAuth,
+  extractSpreadsheetId,
+} from './googleSheetsService.js';
 export { DeclarativeChangeSchema } from './schemas.js';
 export type * from './types.js';

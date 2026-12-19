@@ -4,11 +4,15 @@ import crypto from 'node:crypto';
 import {
   applyDeclarativeChange,
   COPILOT_GUIDED_INSTRUCTIONS,
+  createOrWriteGoogleSheet,
   generateCrmLeadsReport,
+  getDecryptedCredential,
   listConfigVersions,
+  listIntegrationCredentialsStatus,
   previewDeclarativeChange,
   rollbackConfigVersion,
   runCopilotTurn,
+  saveIntegrationCredential,
 } from '../index.js';
 import type { ConfigManagerDeps } from '../configManager.js';
 import type { DeclarativeConfig } from '../../mastra/types.js';
@@ -170,6 +174,7 @@ function createInMemoryDb() {
         },
       },
     ],
+    integration_credentials: [],
   };
 
   function makeQuery(table: string) {
@@ -527,5 +532,101 @@ describe('Phase 3 Admin Copilot Guiado & Versionado', () => {
 
     assert.equal(res.pendingProposal, null);
     assert.ok(res.reply.includes('añadir, modificar o eliminar'));
+  });
+
+  it('7. Bóveda cifrada guarda, lista sin secretos y descifra credenciales de Google', async () => {
+    const db = createInMemoryDb();
+    const fakeServiceAccount = JSON.stringify({
+      type: 'service_account',
+      project_id: 'mas3-demo',
+      client_email: 'copilot-sheets@mas3-demo.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\nFAKE_KEY_FOR_TEST\n-----END PRIVATE KEY-----\n',
+    });
+
+    const saved = await saveIntegrationCredential(
+      {
+        provider: 'google_workspace',
+        credentialKey: 'google_service_account_json',
+        label: 'Google Sheets MAS.3',
+        secretValue: fakeServiceAccount,
+        updatedBy: 'admin@mas3.co',
+      },
+      { supabaseAdmin: db.supabaseAdmin, encryptionKeyMaterial: 'test-vault-secret' }
+    );
+
+    assert.equal(saved.provider, 'google_workspace');
+    assert.equal(saved.metadata.client_email, 'copilot-sheets@mas3-demo.iam.gserviceaccount.com');
+    assert.ok(!JSON.stringify(saved).includes('FAKE_KEY_FOR_TEST'));
+
+    const statusList = await listIntegrationCredentialsStatus('google_workspace', {
+      supabaseAdmin: db.supabaseAdmin,
+    });
+    assert.equal(statusList.length, 1);
+    assert.ok(!JSON.stringify(statusList).includes('FAKE_KEY_FOR_TEST'));
+
+    const decrypted = await getDecryptedCredential(
+      'google_workspace',
+      'google_service_account_json',
+      { supabaseAdmin: db.supabaseAdmin, encryptionKeyMaterial: 'test-vault-secret' }
+    );
+    assert.ok(decrypted?.secret.includes('FAKE_KEY_FOR_TEST'));
+  });
+
+  it('8. Google Sheets devuelve missingCredentials sin credenciales y escribe cuando hay cliente válido', async () => {
+    const db = createInMemoryDb();
+    const missing = await createOrWriteGoogleSheet(
+      {
+        title: 'Reporte Leads MAS.3',
+        headers: ['Nombre', 'Etapa'],
+        rows: [['Daniel', '8 - Agendado']],
+      },
+      { vaultDeps: { supabaseAdmin: db.supabaseAdmin } }
+    );
+    assert.equal(missing.ok, false);
+    if (!missing.ok) {
+      assert.equal(missing.missingCredentials, true);
+    }
+
+    const written = await createOrWriteGoogleSheet(
+      {
+        title: 'Reporte Leads MAS.3',
+        sheetName: 'Leads',
+        headers: ['Nombre', 'Etapa'],
+        rows: [['Daniel', '8 - Agendado']],
+        shareWithEmail: 'admin@mas3.co',
+      },
+      {
+        googleClients: {
+          authSource: 'test_mock',
+          clientEmail: 'copilot@mas3.iam.gserviceaccount.com',
+          sheets: {
+            spreadsheets: {
+              create: async () => ({
+                data: {
+                  spreadsheetId: 'sheet-123',
+                  spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-123/edit',
+                  properties: { title: 'Reporte Leads MAS.3' },
+                },
+              }),
+              values: {
+                update: async () => ({ data: { updatedRows: 2 } }),
+              },
+            },
+          },
+          drive: {
+            permissions: {
+              create: async () => ({ data: { id: 'perm-1' } }),
+            },
+          },
+        },
+      }
+    );
+
+    assert.equal(written.ok, true);
+    if (written.ok) {
+      assert.equal(written.spreadsheetId, 'sheet-123');
+      assert.equal(written.rowsWritten, 1);
+      assert.equal(written.sharedWithEmail, 'admin@mas3.co');
+    }
   });
 });

@@ -9,6 +9,11 @@ import {
   previewDeclarativeChange,
   rollbackConfigVersion,
 } from './configManager.js';
+import {
+  listIntegrationCredentialsStatus,
+  saveIntegrationCredential,
+} from './credentialsVault.js';
+import { createOrWriteGoogleSheet } from './googleSheetsService.js';
 import type { AdminActorContext, ChangeProposal, CopilotExecutedTool } from './types.js';
 
 export interface CreateCopilotToolsParams {
@@ -256,6 +261,191 @@ export function createCopilotTools(params: CreateCopilotToolsParams) {
     },
   });
 
+  const check_integration_credentials = createTool({
+    id: 'check_integration_credentials',
+    description:
+      'Consulta qué credenciales o integraciones externas (ej. google_workspace para Google Sheets/Drive, webhooks, APIs) están configuradas y activas actualmente en la bóveda cifrada, sin revelar valores secretos.',
+    inputSchema: z.object({
+      provider: z
+        .string()
+        .optional()
+        .describe('Filtrar por proveedor, ej: "google_workspace"'),
+    }),
+    execute: async (input) => {
+      const credentials = await listIntegrationCredentialsStatus(input.provider);
+      recordTool('check_integration_credentials', input, { count: credentials.length });
+      return {
+        configuredCount: credentials.length,
+        credentials,
+      };
+    },
+  });
+
+  const save_integration_credential = createTool({
+    id: 'save_integration_credential',
+    description:
+      'Guarda de forma cifrada (AES-256-GCM) en Supabase una credencial, JSON de Service Account o API key que el administrador acaba de proporcionar en el chat. Úsala inmediatamente cuando el administrador te entregue la credencial solicitada y luego continúa con la tarea pendiente.',
+    inputSchema: z.object({
+      provider: z
+        .string()
+        .describe('Proveedor en snake_case, ej: "google_workspace", "resend", "custom_api"'),
+      credentialKey: z
+        .string()
+        .describe(
+          'Clave en snake_case, ej: "google_service_account_json", "google_oauth_client_id", "google_oauth_client_secret", "google_oauth_refresh_token", "api_key"'
+        ),
+      label: z
+        .string()
+        .optional()
+        .describe('Etiqueta legible en español, ej: "Cuenta de servicio Google Sheets MAS.3"'),
+      secretValue: z
+        .string()
+        .describe('Valor secreto completo proporcionado por el administrador (JSON, token o API key)'),
+    }),
+    execute: async (input) => {
+      const saved = await saveIntegrationCredential({
+        provider: input.provider,
+        credentialKey: input.credentialKey,
+        label: input.label,
+        secretValue: input.secretValue,
+        updatedBy: adminContext.adminEmail || adminContext.adminId || 'admin_copilot',
+      });
+      recordTool(
+        'save_integration_credential',
+        {
+          provider: input.provider,
+          credentialKey: input.credentialKey,
+          label: input.label,
+          secretValue: '[REDACTED]',
+        },
+        { saved: true, metadata: saved.metadata }
+      );
+      return {
+        saved: true,
+        provider: saved.provider,
+        credentialKey: saved.credential_key,
+        label: saved.label,
+        metadata: saved.metadata,
+        updatedAt: saved.updated_at,
+      };
+    },
+  });
+
+  const export_crm_report_to_google_sheet = createTool({
+    id: 'export_crm_report_to_google_sheet',
+    description:
+      'Genera un reporte del CRM (leads, etapa, área, rango cotizado, canal, próxima acción) y lo exporta directamente a Google Sheets creando una hoja nueva o escribiendo en una existente. Si faltan credenciales de Google, devuelve missingCredentials=true con las instrucciones exactas para pedirle las credenciales al administrador.',
+    inputSchema: z.object({
+      title: z
+        .string()
+        .default('Reporte CRM MAS.3')
+        .describe('Título del archivo de Google Sheets'),
+      sheetName: z.string().default('Leads CRM').describe('Nombre de la pestaña'),
+      stage: z.string().optional().describe('Filtrar por etapa exacta del CRM, ej: "8 - Agendado"'),
+      daysBack: z.number().int().min(1).max(365).default(30),
+      channel: z.enum(['whatsapp', 'instagram', 'facebook']).optional(),
+      limit: z.number().int().min(1).max(500).default(200),
+      shareWithEmail: z
+        .string()
+        .optional()
+        .describe('Correo de Google con el que compartir el Sheet creado (por defecto el del admin si aplica)'),
+      spreadsheetUrlOrId: z
+        .string()
+        .optional()
+        .describe('URL o ID de un Google Sheet existente si se desea escribir sobre él en lugar de crear uno nuevo'),
+    }),
+    execute: async (input) => {
+      const report = await generateCrmLeadsReport({
+        stage: input.stage,
+        daysBack: input.daysBack,
+        channel: input.channel,
+        limit: input.limit,
+      });
+
+      const headers = [
+        'Nombre',
+        'Teléfono',
+        'Canal',
+        'Etapa CRM',
+        'Área (m²)',
+        'Cotización Mín (COP)',
+        'Cotización Máx (COP)',
+        'Próxima Acción',
+        'Última Actualización',
+        'Chat ID',
+      ];
+
+      const rows = report.leads.map((lead) => [
+        lead.name,
+        lead.phone,
+        lead.channel,
+        lead.stage,
+        lead.areaM2 ?? '',
+        lead.quotedMinCop ?? '',
+        lead.quotedMaxCop ?? '',
+        lead.nextAction ?? '',
+        lead.updatedAt,
+        lead.chatId,
+      ]);
+
+      const sheetResult = await createOrWriteGoogleSheet({
+        title: input.title,
+        sheetName: input.sheetName,
+        headers,
+        rows,
+        shareWithEmail: input.shareWithEmail || adminContext.adminEmail || undefined,
+        spreadsheetUrlOrId: input.spreadsheetUrlOrId,
+      });
+
+      recordTool(
+        'export_crm_report_to_google_sheet',
+        input,
+        sheetResult.ok
+          ? { ok: true, spreadsheetId: sheetResult.spreadsheetId, rowsWritten: sheetResult.rowsWritten }
+          : { ok: false, missingCredentials: sheetResult.missingCredentials }
+      );
+
+      return {
+        ...sheetResult,
+        reportSummary: report.summary,
+      };
+    },
+  });
+
+  const write_google_sheet = createTool({
+    id: 'write_google_sheet',
+    description:
+      'Crea un Google Sheet o escribe filas personalizadas (encabezados + filas) en un Google Sheet existente. Si faltan credenciales, devuelve missingCredentials=true con instrucciones para pedírselas al administrador.',
+    inputSchema: z.object({
+      title: z.string().describe('Título del Google Sheet'),
+      sheetName: z.string().default('Datos'),
+      headers: z.array(z.string()).min(1),
+      rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
+      shareWithEmail: z.string().optional(),
+      spreadsheetUrlOrId: z.string().optional(),
+    }),
+    execute: async (input) => {
+      const sheetResult = await createOrWriteGoogleSheet({
+        title: input.title,
+        sheetName: input.sheetName,
+        headers: input.headers,
+        rows: input.rows,
+        shareWithEmail: input.shareWithEmail || adminContext.adminEmail || undefined,
+        spreadsheetUrlOrId: input.spreadsheetUrlOrId,
+      });
+
+      recordTool(
+        'write_google_sheet',
+        { title: input.title, rowsCount: input.rows.length },
+        sheetResult.ok
+          ? { ok: true, spreadsheetId: sheetResult.spreadsheetId }
+          : { ok: false, missingCredentials: sheetResult.missingCredentials }
+      );
+
+      return sheetResult;
+    },
+  });
+
   return {
     inspect_current_configuration,
     propose_configuration_change,
@@ -264,5 +454,9 @@ export function createCopilotTools(params: CreateCopilotToolsParams) {
     rollback_configuration_version,
     generate_crm_leads_report,
     manage_whatsapp_templates,
+    check_integration_credentials,
+    save_integration_credential,
+    export_crm_report_to_google_sheet,
+    write_google_sheet,
   };
 }

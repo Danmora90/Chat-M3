@@ -254,6 +254,265 @@ router.post('/prompt/analyze-tools', catchAsync(async (req, res) => {
     res.json(analysis);
 }));
 
+const VALID_PROMPT_BLOCK_TYPES = new Set(['identity', 'tone', 'guardrail', 'few_shot', 'instruction']);
+const BLOCK_KEY_REGEX = /^[a-z0-9_]{2,64}$/;
+
+async function invalidateMastraPromptCache() {
+    try {
+        const { invalidateDeclarativeCache } = await import('../../dist-engine/mastra/index.js');
+        invalidateDeclarativeCache();
+    } catch (err) {
+        logger.warn('Admin: Could not invalidate Mastra declarative cache', { error: err?.message });
+    }
+}
+
+async function recordPromptBlockVersion({ blockKey, snapshotBefore, snapshotAfter, changeSummary, createdBy }) {
+    try {
+        const { data: latest } = await supabaseAdmin
+            .from('config_versions')
+            .select('version')
+            .eq('entity_type', 'prompt_block')
+            .eq('entity_id', blockKey)
+            .order('version', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        const nextVersion = Number(latest?.version || 0) + 1;
+        await supabaseAdmin.from('config_versions').insert({
+            entity_type: 'prompt_block',
+            entity_id: blockKey,
+            version: nextVersion,
+            snapshot_before: snapshotBefore,
+            snapshot_after: snapshotAfter,
+            change_summary: changeSummary,
+            created_by: createdBy || 'admin_panel',
+            created_via: 'admin_panel'
+        });
+    } catch (err) {
+        logger.warn('Admin: Could not record prompt_block version snapshot', { blockKey, error: err?.message });
+    }
+}
+
+/**
+ * GET /api/admin/prompt/blocks
+ * Lista todos los bloques declarativos de prompt (Mastra) y su vista previa compilada
+ */
+router.get('/prompt/blocks', catchAsync(async (req, res) => {
+    const { data: blocks, error } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .select('*')
+        .order('priority', { ascending: true })
+        .order('block_key', { ascending: true });
+
+    if (error) throw error;
+
+    let compiledPreview = '';
+    try {
+        const { compileLayeredSystemPrompt, loadDeclarativeConfig, resolveStageForContext } = await import('../../dist-engine/mastra/index.js');
+        const cfg = await loadDeclarativeConfig(true);
+        const defaultStage = resolveStageForContext(cfg.stages, '4 - Escribió');
+        compiledPreview = compileLayeredSystemPrompt({
+            blocks: blocks || [],
+            stage: defaultStage,
+            clientContext: {
+                chatId: 'preview',
+                userId: 'preview',
+                userPhone: '+573000000000',
+                channel: 'whatsapp',
+                registeredName: null,
+                funnelStage: defaultStage?.label || '4 - Escribió',
+                tags: [],
+                project: null,
+                recentMessages: []
+            },
+            bookingUrl: cfg.bookingUrl,
+            ruleOutcome: {
+                recommendedStage: null,
+                blockQuotation: false,
+                allowBooking: null,
+                estimatedRangeCop: null,
+                triggeredRules: [],
+                notesForAgent: []
+            }
+        });
+    } catch (err) {
+        logger.warn('Admin: Could not compile prompt preview', { error: err?.message });
+    }
+
+    res.json({
+        success: true,
+        blocks: blocks || [],
+        compiled_preview: compiledPreview
+    });
+}));
+
+/**
+ * POST /api/admin/prompt/blocks
+ * Crea un nuevo bloque declarativo de prompt en agent_prompt_blocks
+ */
+router.post('/prompt/blocks', catchAsync(async (req, res) => {
+    const { block_key, block_type, title, content, priority = 100, is_active = true } = req.body || {};
+
+    const normalizedKey = String(block_key || '').trim().toLowerCase();
+    if (!BLOCK_KEY_REGEX.test(normalizedKey)) {
+        return res.status(400).json({ error: 'block_key debe ser snake_case en minúsculas (2 a 64 caracteres, solo letras, números y _)' });
+    }
+    if (!VALID_PROMPT_BLOCK_TYPES.has(block_type)) {
+        return res.status(400).json({ error: 'block_type inválido. Usa: identity, tone, guardrail, instruction o few_shot' });
+    }
+    if (!title || String(title).trim().length < 2) {
+        return res.status(400).json({ error: 'El título es obligatorio (mínimo 2 caracteres)' });
+    }
+    if (!content || String(content).trim().length < 3) {
+        return res.status(400).json({ error: 'El contenido del bloque no puede estar vacío' });
+    }
+
+    const row = {
+        block_key: normalizedKey,
+        block_type,
+        title: String(title).trim(),
+        content: String(content).trim(),
+        priority: Math.max(1, Math.min(999, Number(priority) || 100)),
+        is_active: Boolean(is_active),
+        version: 1,
+        updated_at: new Date().toISOString()
+    };
+
+    const { data, error } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .insert(row)
+        .select('*')
+        .single();
+
+    if (error) {
+        if (error.code === '23505') {
+            return res.status(409).json({ error: `Ya existe un bloque con clave "${normalizedKey}"` });
+        }
+        throw error;
+    }
+
+    await recordPromptBlockVersion({
+        blockKey: normalizedKey,
+        snapshotBefore: null,
+        snapshotAfter: data,
+        changeSummary: `Bloque de prompt creado desde Panel Admin: ${data.title}`,
+        createdBy: req.user.email
+    });
+    await invalidateMastraPromptCache();
+
+    logger.info('Admin: Created prompt block', { adminEmail: req.user.email, blockKey: normalizedKey });
+    res.status(201).json({ success: true, block: data });
+}));
+
+/**
+ * PUT /api/admin/prompt/blocks/:blockKey
+ * Actualiza un bloque existente en agent_prompt_blocks
+ */
+router.put('/prompt/blocks/:blockKey', catchAsync(async (req, res) => {
+    const blockKey = String(req.params.blockKey || '').trim();
+    const { block_type, title, content, priority, is_active } = req.body || {};
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .select('*')
+        .eq('block_key', blockKey)
+        .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!existing) {
+        return res.status(404).json({ error: `No se encontró el bloque "${blockKey}"` });
+    }
+
+    const updates = {
+        version: Number(existing.version || 1) + 1,
+        updated_at: new Date().toISOString()
+    };
+
+    if (block_type !== undefined) {
+        if (!VALID_PROMPT_BLOCK_TYPES.has(block_type)) {
+            return res.status(400).json({ error: 'block_type inválido' });
+        }
+        updates.block_type = block_type;
+    }
+    if (title !== undefined) {
+        if (String(title).trim().length < 2) {
+            return res.status(400).json({ error: 'El título debe tener al menos 2 caracteres' });
+        }
+        updates.title = String(title).trim();
+    }
+    if (content !== undefined) {
+        if (String(content).trim().length < 3) {
+            return res.status(400).json({ error: 'El contenido no puede estar vacío' });
+        }
+        updates.content = String(content).trim();
+    }
+    if (priority !== undefined) {
+        updates.priority = Math.max(1, Math.min(999, Number(priority) || existing.priority || 100));
+    }
+    if (is_active !== undefined) {
+        updates.is_active = Boolean(is_active);
+    }
+
+    const { data: updated, error: updateErr } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .update(updates)
+        .eq('block_key', blockKey)
+        .select('*')
+        .single();
+
+    if (updateErr) throw updateErr;
+
+    await recordPromptBlockVersion({
+        blockKey,
+        snapshotBefore: existing,
+        snapshotAfter: updated,
+        changeSummary: `Bloque de prompt editado desde Panel Admin: ${updated.title}`,
+        createdBy: req.user.email
+    });
+    await invalidateMastraPromptCache();
+
+    logger.info('Admin: Updated prompt block', { adminEmail: req.user.email, blockKey, version: updated.version });
+    res.json({ success: true, block: updated });
+}));
+
+/**
+ * DELETE /api/admin/prompt/blocks/:blockKey
+ * Elimina un bloque de agent_prompt_blocks
+ */
+router.delete('/prompt/blocks/:blockKey', catchAsync(async (req, res) => {
+    const blockKey = String(req.params.blockKey || '').trim();
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .select('*')
+        .eq('block_key', blockKey)
+        .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!existing) {
+        return res.status(404).json({ error: `No se encontró el bloque "${blockKey}"` });
+    }
+
+    const { error: delErr } = await supabaseAdmin
+        .from('agent_prompt_blocks')
+        .delete()
+        .eq('block_key', blockKey);
+
+    if (delErr) throw delErr;
+
+    await recordPromptBlockVersion({
+        blockKey,
+        snapshotBefore: existing,
+        snapshotAfter: { ...existing, is_active: false, deleted: true },
+        changeSummary: `Bloque de prompt eliminado desde Panel Admin: ${existing.title}`,
+        createdBy: req.user.email
+    });
+    await invalidateMastraPromptCache();
+
+    logger.info('Admin: Deleted prompt block', { adminEmail: req.user.email, blockKey });
+    res.json({ success: true, deleted: blockKey });
+}));
+
 /**
  * POST /api/admin/prospecting/scan
  * Ejecuta el escaneo de proyectos residenciales en Bogotá y Cundinamarca por año y semestre

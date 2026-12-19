@@ -13,6 +13,7 @@ import {
   listIntegrationCredentialsStatus,
   saveIntegrationCredential,
 } from './credentialsVault.js';
+import { generateExportableDocument } from './documentExportService.js';
 import { createOrWriteGoogleSheet } from './googleSheetsService.js';
 import type { AdminActorContext, ChangeProposal, CopilotExecutedTool } from './types.js';
 
@@ -213,12 +214,17 @@ export function createCopilotTools(params: CreateCopilotToolsParams) {
   const generate_crm_leads_report = createTool({
     id: 'generate_crm_leads_report',
     description:
-      'Genera informes analíticos de leads/clientes del CRM filtrando por etapa (ej. "8 - Agendado"), días hacia atrás (ej. 30 para último mes), fechas o canal.',
+      'Genera informes analíticos de leads/clientes o de todos los chats del CRM filtrando por etapa (ej. "8 - Agendado"), días hacia atrás, allTime=true para todo el historial, includeAllChats=true para incluir todas las conversaciones sin importar si tienen proyecto, o canal.',
     inputSchema: z.object({
       stage: z.string().optional().describe('Etapa exacta del CRM, ej: "8 - Agendado"'),
-      daysBack: z.number().int().min(1).max(365).default(30),
+      daysBack: z.number().int().min(1).max(3650).default(30),
+      allTime: z.boolean().default(false).describe('True para consultar todo el historial sin límite de fecha'),
+      includeAllChats: z
+        .boolean()
+        .default(false)
+        .describe('True para incluir a todas las personas que han hablado al chat aunque no tengan proyecto'),
       channel: z.enum(['whatsapp', 'instagram', 'facebook']).optional(),
-      limit: z.number().int().min(1).max(200).default(50),
+      limit: z.number().int().min(1).max(5000).default(200),
     }),
     execute: async (input) => {
       const report = await generateCrmLeadsReport(input);
@@ -446,6 +452,147 @@ export function createCopilotTools(params: CreateCopilotToolsParams) {
     },
   });
 
+  const export_crm_report_file = createTool({
+    id: 'export_crm_report_file',
+    description:
+      'Genera un archivo descargable del reporte CRM (csv para Excel/Google Sheets, docx para Word, pdf o pptx para PowerPoint). Úsalo siempre que el administrador pida un reporte o archivo descargable de contactos/leads/chats clasificados por canal y categoría.',
+    inputSchema: z.object({
+      format: z
+        .enum(['csv', 'docx', 'pdf', 'pptx'])
+        .default('csv')
+        .describe('Formato del archivo a generar: csv, docx, pdf o pptx'),
+      title: z
+        .string()
+        .default('Reporte CRM MAS.3')
+        .describe('Título del documento o reporte'),
+      stage: z.string().optional().describe('Etapa exacta del CRM si se desea filtrar'),
+      daysBack: z.number().int().min(1).max(3650).default(30),
+      allTime: z.boolean().default(true).describe('True para incluir todo el historial'),
+      includeAllChats: z
+        .boolean()
+        .default(true)
+        .describe('True para incluir a todas las personas que han hablado al chat'),
+      channel: z.enum(['whatsapp', 'instagram', 'facebook']).optional(),
+      limit: z.number().int().min(1).max(5000).default(2000),
+    }),
+    execute: async (input) => {
+      const report = await generateCrmLeadsReport({
+        stage: input.stage,
+        daysBack: input.daysBack,
+        allTime: input.allTime,
+        includeAllChats: input.includeAllChats,
+        channel: input.channel,
+        limit: input.limit,
+      });
+
+      const headers = [
+        'Canal',
+        'Categoría / Etapa CRM',
+        'Nombre',
+        'Teléfono',
+        'Área (m²)',
+        'Cotización Mín (COP)',
+        'Cotización Máx (COP)',
+        'Próxima Acción',
+        'Última Actividad',
+        'Chat ID',
+      ];
+
+      const sortedLeads = report.leads.slice().sort((a, b) => {
+        const chCmp = a.channel.localeCompare(b.channel);
+        if (chCmp !== 0) return chCmp;
+        return a.stage.localeCompare(b.stage);
+      });
+
+      const rows = sortedLeads.map((lead) => [
+        lead.channel,
+        lead.stage,
+        lead.name,
+        lead.phone,
+        lead.areaM2 ?? '',
+        lead.quotedMinCop ?? '',
+        lead.quotedMaxCop ?? '',
+        lead.nextAction ?? '',
+        lead.updatedAt,
+        lead.chatId,
+      ]);
+
+      const channelLines = Object.entries(report.summary.byChannel)
+        .map(([k, v]) => `- ${k}: ${v}`)
+        .join('\n');
+      const stageLines = Object.entries(report.summary.byStage)
+        .map(([k, v]) => `- ${k}: ${v}`)
+        .join('\n');
+
+      const fileMeta = await generateExportableDocument({
+        format: input.format,
+        title: input.title,
+        subtitle: `Generado por Copilot MAS.3 · Total registros: ${report.summary.totalLeads} · ${
+          input.allTime ? 'Historial completo' : `Últimos ${input.daysBack} días`
+        }`,
+        headers,
+        rows,
+        sections: [
+          {
+            heading: 'Clasificación por Canal',
+            body: channelLines || 'Sin registros',
+          },
+          {
+            heading: 'Clasificación por Categoría / Etapa CRM',
+            body: stageLines || 'Sin registros',
+          },
+        ],
+      });
+
+      recordTool('export_crm_report_file', input, {
+        ...fileMeta,
+        totalLeads: report.summary.totalLeads,
+      });
+
+      return {
+        success: true,
+        ...fileMeta,
+        reportSummary: report.summary,
+      };
+    },
+  });
+
+  const generate_document_file = createTool({
+    id: 'generate_document_file',
+    description:
+      'Genera cualquier documento o presentación descargable personalizada en formato csv, docx, pdf o pptx a partir de secciones de texto y/o una tabla de datos.',
+    inputSchema: z.object({
+      format: z.enum(['csv', 'docx', 'pdf', 'pptx']),
+      title: z.string(),
+      subtitle: z.string().optional(),
+      sections: z
+        .array(
+          z.object({
+            heading: z.string(),
+            body: z.string(),
+          })
+        )
+        .optional(),
+      headers: z.array(z.string()).optional(),
+      rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))).optional(),
+    }),
+    execute: async (input) => {
+      const fileMeta = await generateExportableDocument({
+        format: input.format,
+        title: input.title,
+        subtitle: input.subtitle,
+        sections: input.sections,
+        headers: input.headers,
+        rows: input.rows,
+      });
+      recordTool('generate_document_file', { format: input.format, title: input.title }, fileMeta);
+      return {
+        success: true,
+        ...fileMeta,
+      };
+    },
+  });
+
   return {
     inspect_current_configuration,
     propose_configuration_change,
@@ -453,6 +600,8 @@ export function createCopilotTools(params: CreateCopilotToolsParams) {
     list_configuration_versions,
     rollback_configuration_version,
     generate_crm_leads_report,
+    export_crm_report_file,
+    generate_document_file,
     manage_whatsapp_templates,
     check_integration_credentials,
     save_integration_credential,

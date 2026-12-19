@@ -6,7 +6,9 @@ import {
   COPILOT_GUIDED_INSTRUCTIONS,
   createOrWriteGoogleSheet,
   generateCrmLeadsReport,
+  generateExportableDocument,
   getDecryptedCredential,
+  getExportedDocument,
   listConfigVersions,
   listIntegrationCredentialsStatus,
   previewDeclarativeChange,
@@ -627,6 +629,37 @@ describe('Phase 3 Admin Copilot Guiado & Versionado', () => {
       assert.equal(written.spreadsheetId, 'sheet-123');
       assert.equal(written.rowsWritten, 1);
       assert.equal(written.sharedWithEmail, 'admin@mas3.co');
+    }
+  });
+
+  it('9. Genera y recupera archivos descargables en CSV, DOCX, PDF y PPTX', async () => {
+    const sample = {
+      title: 'Reporte Completo Chats MAS.3',
+      subtitle: 'Clasificado por canal y categoría',
+      headers: ['Canal', 'Categoría', 'Nombre', 'Teléfono'],
+      rows: [
+        ['whatsapp', '8 - Agendado', 'Daniel Mora', '+573197595613'],
+        ['instagram', '4 - Escribió', 'Laura Gómez', 'ig_9988'],
+      ],
+      sections: [{ heading: 'Resumen', body: 'Total: 2 contactos' }],
+    };
+
+    for (const fmt of ['csv', 'docx', 'pdf', 'pptx'] as const) {
+      const meta = await generateExportableDocument({ ...sample, format: fmt });
+      assert.equal(meta.format, fmt);
+      assert.ok(meta.filename.endsWith(`.${fmt}`));
+      assert.ok(meta.sizeBytes > 20);
+      assert.ok(meta.downloadPath.includes(meta.exportId));
+
+      const stored = getExportedDocument(meta.exportId);
+      assert.ok(stored !== null);
+      assert.equal(stored?.buffer.byteLength, meta.sizeBytes);
+      if (fmt === 'csv') {
+        assert.ok(stored?.buffer.toString('utf8').includes('Daniel Mora'));
+      }
+      if (fmt === 'pdf') {
+        assert.equal(stored?.buffer.subarray(0, 4).toString('utf8'), '%PDF');
+      }
     }
   });
 });

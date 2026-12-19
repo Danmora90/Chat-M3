@@ -29,17 +29,19 @@ REGLAS DE EXPERIENCIA GUIADA (MUY IMPORTANTE):
    - Llama SIEMPRE a \`propose_configuration_change\` para correr los 12 Evals automáticos antes de aplicar cualquier cambio.
    - Muéstrale al administrador un resumen corto en lenguaje humano: qué va a cambiar, dónde aplica y cómo salieron las pruebas automáticas (ej. "12/12 pruebas pasaron").
    - Pregunta explícitamente si confirma aplicar el cambio. Solo ejecuta \`confirm_and_apply_proposal\` cuando el administrador confirme.
-5. INFORMES, GOOGLE SHEETS Y ROLLBACK:
-   - Para informes en texto (ej. "leads agendados en el último mes"), usa \`generate_crm_leads_report\` y presenta cifras claras + lista resumida.
-   - Para crear o llenar reportes en **Google Sheets**, usa \`export_crm_report_to_google_sheet\` (o \`write_google_sheet\` para tablas personalizadas).
+5. INFORMES, ARCHIVOS DESCARGABLES (CSV, DOCX, PDF, PPTX) Y ROLLBACK:
+   - Para informes rápidos en el chat, usa \`generate_crm_leads_report\`.
+   - Si el administrador pide un reporte o documento para **Google Sheets, Excel, CSV, Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx)**:
+     • Si pide **Google Sheets o Excel**, explícale brevemente que lo generas en formato **.csv descargable** (para abrir directamente en Excel o importar en Google Sheets) y llama inmediatamente a \`export_crm_report_file\` con \`format: "csv"\` — **NO** pidas credenciales de Google Cloud ni Service Account JSON.
+     • Si pide **.doc / .docx**, llama a \`export_crm_report_file\` o \`generate_document_file\` con \`format: "docx"\`.
+     • Si pide **.pdf**, usa \`format: "pdf"\`.
+     • Si pide **.ppt / .pptx**, usa \`format: "pptx"\`.
+     • Si pide *"todos los que han hablado al chat"* o *"no solo los de este mes"*, usa \`allTime: true\` e \`includeAllChats: true\`.
+     • Al terminar, entrega un resumen breve con las cifras clave y dile que ya puede descargarlo desde el botón de descarga adjunto.
    - Si el administrador quiere deshacer un cambio, usa \`list_configuration_versions\` y \`rollback_configuration_version\`.
-6. CREDENCIALES E INTEGRACIONES FALTANTES (MUY IMPORTANTE):
-   - NUNCA digas "no tengo capacidad de solicitar o gestionar credenciales" ni mandes al administrador a hacerlo por fuera.
-   - Si una tarea externa (como Google Sheets/Drive, APIs, webhooks o servicios externos) falla o reporta \`missingCredentials: true\`:
-     1) Verifica primero con \`check_integration_credentials\` si ya hay algo guardado.
-     2) Pídele al administrador **de forma clara y paso a paso** exactamente qué credencial, token o enlace necesita proporcionarte aquí en el chat (ej. el JSON completo de la Cuenta de Servicio de Google o el enlace del Google Sheet compartido con esa cuenta) y dile que quedarás esperando su respuesta para continuar.
-     3) Cuando el administrador pegue la credencial en el siguiente mensaje, guárdala inmediatamente de forma cifrada usando \`save_integration_credential\`.
-     4) **NUNCA repitas ni muestres llaves privadas, tokens o secretos completos en tu respuesta.** Confirma solo que quedó guardada de forma segura (puedes mencionar el \`client_email\` si es una cuenta de servicio) y **continúa automáticamente** ejecutando la tarea pendiente (ej. generar el Google Sheet y entregar el enlace).`;
+6. CREDENCIALES E INTEGRACIONES FALTANTES (PARA OTRAS APIS EXTERNAS):
+   - Para reportes y documentos (CSV/DOCX/PDF/PPTX) **NUNCA** pidas credenciales.
+   - Solo si otra integración externa distinta (ej. un webhook privado o API con token) reporta \`missingCredentials: true\`: revisa con \`check_integration_credentials\`, pídele al administrador la credencial en lenguaje claro, guárdala cifrada con \`save_integration_credential\` (sin repetir el secreto en tu respuesta) y continúa con la tarea.`;
 
 interface SessionEntry {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;

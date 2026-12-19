@@ -28,5 +28,10 @@ export {
   resolveGoogleSheetsAuth,
   extractSpreadsheetId,
 } from './googleSheetsService.js';
+export {
+  generateExportableDocument,
+  getExportedDocument,
+  normalizeExportFormat,
+} from './documentExportService.js';
 export { DeclarativeChangeSchema } from './schemas.js';
 export type * from './types.js';

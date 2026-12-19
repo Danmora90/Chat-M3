@@ -57,12 +57,26 @@ router.post('/chat', catchAsync(async (req, res) => {
             adminContext
         });
 
+        const generatedFiles = (result.executedTools || [])
+            .map((t) => t?.result)
+            .filter((r) => r && r.exportId && r.downloadPath)
+            .map((r) => ({
+                exportId: r.exportId,
+                filename: r.filename,
+                format: r.format,
+                mimeType: r.mimeType,
+                sizeBytes: r.sizeBytes,
+                rowCount: r.rowCount,
+                downloadPath: r.downloadPath,
+            }));
+
         return res.json({
             success: true,
             reply: result.reply,
             executedTools: result.executedTools,
             sessionId: result.sessionId,
-            pendingProposal: result.pendingProposal || null
+            pendingProposal: result.pendingProposal || null,
+            generatedFiles
         });
     }
 
@@ -215,6 +229,25 @@ router.post('/versions/:versionId/rollback', catchAsync(async (req, res) => {
         success: true,
         ...result
     });
+}));
+
+/**
+ * GET /api/admin/copilot/exports/:exportId
+ * Descarga un archivo generado por el Copilot (.csv, .docx, .pdf, .pptx)
+ */
+router.get('/exports/:exportId', catchAsync(async (req, res) => {
+    const { exportId } = req.params;
+    const { getExportedDocument } = await loadCopilotEngine();
+    const record = getExportedDocument(exportId);
+
+    if (!record) {
+        return res.status(404).json({ error: 'El archivo solicitado expiró o no existe. Pídele al Copilot que lo genere de nuevo.' });
+    }
+
+    res.setHeader('Content-Type', record.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${record.filename}"`);
+    res.setHeader('Content-Length', String(record.buffer.byteLength));
+    res.send(record.buffer);
 }));
 
 export default router;

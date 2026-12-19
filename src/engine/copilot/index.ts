@@ -24,11 +24,6 @@ export {
   decryptSecret,
 } from './credentialsVault.js';
 export {
-  createOrWriteGoogleSheet,
-  resolveGoogleSheetsAuth,
-  extractSpreadsheetId,
-} from './googleSheetsService.js';
-export {
   generateExportableDocument,
   getExportedDocument,
   normalizeExportFormat,

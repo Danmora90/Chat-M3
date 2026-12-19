@@ -89,7 +89,7 @@ export interface RunCopilotTurnOverrides {
 
 function redactSecretInputForHistory(text: string): string {
   if (/"private_key"\s*:\s*"-----BEGIN/i.test(text)) {
-    return '[Credencial JSON de Google Service Account proporcionada y almacenada de forma cifrada]';
+    return '[Credencial privada proporcionada y almacenada de forma cifrada]';
   }
   return text;
 }
